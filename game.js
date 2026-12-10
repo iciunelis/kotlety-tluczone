@@ -331,7 +331,7 @@
       brawo: ['brawo_1', 'brawo_2'],
       dobrze: ['dobrze_1', 'dobrze_2'],
       trzymaj: ['trzymaj_1', 'trzymaj_2'],
-      pant: ['pant_5_loop', 'pant_6_loop'],
+      pant: ['pant_dyszy8_a', 'pant_dyszy8_b', 'pant_dyszy8_c', 'pant_dyszy10_a', 'pant_dyszy10_b', 'pant_dyszy10_c'],
       kot: ['kot_1', 'kot_2', 'kot_3', 'kot_4', 'kot_5', 'kot_6', 'kot_7'],
       narr0: ['narr_niedziela_rano'],
       narr1: ['narr_niestrudzeni_polacy'],
