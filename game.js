@@ -339,24 +339,27 @@
       narrEpi: ['narr_sproboje'],
     },
     loadVoice() {
-      if (this.voice.ready || this.voice.loading) return this.voice.loading;
+      if (this.voice.ready) return Promise.resolve();
+      if (this.voice.loading) return this.voice.loading;
       if (!this.ok()) return Promise.resolve();
       const names = [...new Set(Object.values(this.voiceFiles).flat())];
       this.voice.loading = Promise.all(names.map(async (n) => {
         try {
           const res = await fetch(`voice/clips/${n}.mp3`);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
           const buf = await this.ctx.decodeAudioData(await res.arrayBuffer());
           this.voice.bank[n] = buf;
         } catch (e) { console.warn('voice clip', n, e); }
-      })).then(() => { this.voice.ready = true; });
+      })).then(() => { this.voice.ready = true; this.voice.loading = null; });
       return this.voice.loading;
     },
-    say(kind, vol = 0.9, delay = 0) {
-      if (!this.ok()) return 0;
-      this.loadVoice();
+    pickBuf(kind) {
       const list = (this.voiceFiles[kind] || []).map((n) => this.voice.bank[n]).filter(Boolean);
-      if (!list.length) return 0;
-      const buf = list[Math.floor(Math.random() * list.length)];
+      if (!list.length) return null;
+      return list[Math.floor(Math.random() * list.length)];
+    },
+    playBuf(buf, vol = 0.9, delay = 0, markTalk = true) {
+      if (!buf || !this.ok()) return 0;
       const t = this.ctx.currentTime + delay;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
@@ -367,32 +370,44 @@
       g.gain.linearRampToValueAtTime(0.0001, t + buf.duration + 0.02);
       src.connect(g).connect(this.out);
       src.start(t);
-      this.voice.lastLine = t + buf.duration;
+      if (markTalk) this.voice.lastLine = t + buf.duration;
       return buf.duration;
+    },
+    say(kind, vol = 0.9, delay = 0) {
+      if (!this.ok()) return 0;
+      const go = () => {
+        const buf = this.pickBuf(kind);
+        return buf ? this.playBuf(buf, vol, delay, true) : 0;
+      };
+      if (this.voice.ready) return go();
+      this.loadVoice().then(go);
+      return 0;
     },
     canTalk() {
       return this.ok() && this.ctx.currentTime >= (this.voice.lastLine || 0) - 0.05;
     },
-    // k: 0 spokojna → 1 zniecierpliwiona; dyszenie z dubli 5 i 6
+    // k: 0 spokojna → 1 zniecierpliwiona
     breath(k, inhale) {
       if (!this.ok()) return;
-      this.loadVoice();
-      const list = (this.voiceFiles.pant || []).map((n) => this.voice.bank[n]).filter(Boolean);
-      if (!list.length) return;
-      const buf = list[Math.floor(Math.random() * list.length)];
-      const t = this.ctx.currentTime;
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      const rate = inhale ? lerp(1.05, 1.35, k) : lerp(0.92, 1.2, k);
-      src.playbackRate.value = rate;
-      const g = this.ctx.createGain();
-      const peak = (inhale ? 0.35 : 0.7) * lerp(0.08, 0.95, k);
-      const dur = buf.duration / rate;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(peak, t + dur * (inhale ? 0.45 : 0.2));
-      g.gain.linearRampToValueAtTime(0.0001, t + dur);
-      src.connect(g).connect(this.out);
-      src.start(t);
+      const go = () => {
+        const buf = this.pickBuf('pant');
+        if (!buf) return;
+        const t = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const rate = inhale ? lerp(1.05, 1.35, k) : lerp(0.92, 1.2, k);
+        src.playbackRate.value = rate;
+        const g = this.ctx.createGain();
+        const peak = (inhale ? 0.35 : 0.7) * lerp(0.08, 0.95, k);
+        const dur = buf.duration / rate;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(peak, t + dur * (inhale ? 0.45 : 0.2));
+        g.gain.linearRampToValueAtTime(0.0001, t + dur);
+        src.connect(g).connect(this.out);
+        src.start(t);
+      };
+      if (this.voice.ready) go();
+      else this.loadVoice().then(go);
     },
     shout(name) {
       const map = { ucieka: 'ucieka', jezus: 'jezus', ludzie: 'zarty' };
@@ -416,24 +431,45 @@
       else this.breath(k, false);
     },
     meow(vol = 0.95) { return this.say('kot', vol); },
+    stopNarrator() {
+      if (this.voice.narrGain && this.ok()) {
+        try {
+          const t = this.ctx.currentTime;
+          this.voice.narrGain.gain.cancelScheduledValues(t);
+          this.voice.narrGain.gain.setValueAtTime(this.voice.narrGain.gain.value, t);
+          this.voice.narrGain.gain.linearRampToValueAtTime(0.0001, t + 0.08);
+        } catch (e) { /* ignore */ }
+      }
+      this.voice.narrGain = null;
+      this.voice.narrSrc = null;
+    },
     narrate(kind, vol = 1) {
-      // narrator dziadka — nie blokuje kwestii babci
-      if (!this.ok()) return 0;
-      this.loadVoice();
-      const list = (this.voiceFiles[kind] || []).map((n) => this.voice.bank[n]).filter(Boolean);
-      if (!list.length) return 0;
-      const buf = list[0];
-      const t = this.ctx.currentTime;
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(vol, t + 0.04);
-      g.gain.setValueAtTime(vol, t + Math.max(0.1, buf.duration - 0.12));
-      g.gain.linearRampToValueAtTime(0.0001, t + buf.duration + 0.04);
-      src.connect(g).connect(this.out);
-      src.start(t);
-      return buf.duration;
+      // narrator dziadka — czeka na załadowanie sample'i (inicjacja jest asynchroniczna)
+      if (!this.ok()) return;
+      this.stopNarrator();
+      const go = () => {
+        if (!this.ok()) return;
+        const names = this.voiceFiles[kind] || [];
+        const buf = names.map((n) => this.voice.bank[n]).find(Boolean);
+        if (!buf) {
+          console.warn('brak narracji', kind, names);
+          return;
+        }
+        const t = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(vol, t + 0.05);
+        g.gain.setValueAtTime(vol, t + Math.max(0.1, buf.duration - 0.15));
+        g.gain.linearRampToValueAtTime(0.0001, t + buf.duration + 0.05);
+        src.connect(g).connect(this.out);
+        src.start(t);
+        this.voice.narrSrc = src;
+        this.voice.narrGain = g;
+      };
+      if (this.voice.ready) go();
+      else this.loadVoice().then(go);
     },
   };
 
@@ -2958,7 +2994,10 @@
         startGame();
         break;
       case 'intertitle':
-        if (game.stateT > 0.6) setState('play');
+        if (game.stateT > 0.6) {
+          // narrator może dokończyć w tle
+          setState('play');
+        }
         break;
       case 'play':
         strike();
