@@ -332,6 +332,11 @@
       dobrze: ['dobrze_1', 'dobrze_2'],
       trzymaj: ['trzymaj_1', 'trzymaj_2'],
       pant: ['pant_5_loop', 'pant_6_loop'],
+      kot: ['kot_1', 'kot_2', 'kot_3', 'kot_4', 'kot_5', 'kot_6', 'kot_7'],
+      narr0: ['narr_niedziela_rano'],
+      narr1: ['narr_niestrudzeni_polacy'],
+      narr2: ['narr_tlucza_kotlety'],
+      narrEpi: ['narr_sproboje'],
     },
     loadVoice() {
       if (this.voice.ready || this.voice.loading) return this.voice.loading;
@@ -409,6 +414,26 @@
       if (k > 0.65 && Math.random() < 0.45) this.say('zarty', 0.9);
       else if (Math.random() < 0.55) this.say(Math.random() < 0.5 ? 'nie' : 'ciucma', lerp(0.5, 0.85, k));
       else this.breath(k, false);
+    },
+    meow(vol = 0.95) { return this.say('kot', vol); },
+    narrate(kind, vol = 1) {
+      // narrator dziadka — nie blokuje kwestii babci
+      if (!this.ok()) return 0;
+      this.loadVoice();
+      const list = (this.voiceFiles[kind] || []).map((n) => this.voice.bank[n]).filter(Boolean);
+      if (!list.length) return 0;
+      const buf = list[0];
+      const t = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.04);
+      g.gain.setValueAtTime(vol, t + Math.max(0.1, buf.duration - 0.12));
+      g.gain.linearRampToValueAtTime(0.0001, t + buf.duration + 0.04);
+      src.connect(g).connect(this.out);
+      src.start(t);
+      return buf.duration;
     },
   };
 
@@ -718,7 +743,7 @@
     shake: 0, hitStop: 0, pending: null, reason: '', bonus: 0,
     windows: new Float32Array(28), blokPulse: 0, lastSec: 0,
     breathT: 1.5, breathIn: false, sighT: 0, lastShout: -10,
-    catT: 4, cat: null, epiWives: [], epiHits: 0,
+    catT: 4, cat: null, catLives: 7, catDead: false, sadT: 0, epiWives: [], epiHits: 0,
     hiscore: loadHi(), newRecord: false,
     weaveX: 0, weaveY: 0, flicker: 0.05,
   };
@@ -1161,7 +1186,7 @@
   // ---------------------------------------------------------------- łapa kota (akt III)
 
   function spawnCat() {
-    if (game.cat) return;
+    if (game.cat || game.catDead || game.catLives <= 0) return;
     const cand = game.cutlets.filter((c) => c.state === 'alive' || c.state === 'ready');
     if (!cand.length) return;
     const target = cand[randi(0, cand.length - 1)];
@@ -1214,6 +1239,10 @@
         }
         cat.state = 'out';
       }
+    } else if (cat.state === 'dying') {
+      cat.t += dt;
+      cat.y += 40 * dt;
+      if (cat.t > 1.2) game.cat = null;
     } else if (cat.state === 'out' || cat.state === 'hit') {
       cat.t += dt;
       const step = cat.speed * 1.4 * dt;
@@ -1240,23 +1269,35 @@
 
   function swatCat() {
     const cat = game.cat;
-    if (!cat) return;
-    cat.state = 'hit';
-    cat.t = 0;
+    if (!cat || cat.state === 'hit' || cat.state === 'out' || cat.state === 'dying') return;
     if (cat.target) cat.target.held = false;
+    game.catLives = Math.max(0, game.catLives - 1);
     game.score += 40;
-    addLabel('A KOTU!', cat.dx, cat.dy - 40, { size: 24, bg: '#efe5cc', fg: '#1b130e', life: 0.9 });
-    SFX.thwack(0.8);
-    SFX.squish(0.2);
-    if (SFX.canTalk() && Math.random() < 0.5) SFX.say('hehe', 0.7);
+    SFX.meow(1);
+    SFX.thwack(0.55);
     game.shake = Math.max(game.shake, 6);
     juice(cat.dx, cat.dy, 4);
+
+    if (game.catLives <= 0) {
+      game.catDead = true;
+      cat.state = 'dying';
+      cat.t = 0;
+      game.sadT = 0.4;
+      addLabel('KOTEK…', cat.dx, cat.dy - 44, { size: 28, bg: '#151010', fg: '#efe6cf', life: 1.4 });
+      game.breathT = Math.min(game.breathT, 0.3);
+      return;
+    }
+
+    cat.state = 'hit';
+    cat.t = 0;
+    addLabel(`A KOTU!  ♥${game.catLives}`, cat.dx, cat.dy - 40, { size: 22, bg: '#efe5cc', fg: '#1b130e', life: 0.9 });
   }
 
   function drawCat(g, cat) {
     if (!cat) return;
-    const scare = cat.state === 'hit' ? 1 : 0;
+    const scare = cat.state === 'hit' || cat.state === 'dying' ? 1 : 0;
     g.save();
+    if (cat.state === 'dying') g.globalAlpha = clamp(1 - cat.t / 1.1, 0, 1);
     // cień długiego ramienia
     g.translate(cat.dx + 8, cat.dy + 12);
     g.rotate(cat.dang);
@@ -1413,6 +1454,9 @@
     game.combo = 0;
     game.bestCombo = 0;
     game.newRecord = false;
+    game.catLives = 7;
+    game.catDead = false;
+    game.cat = null;
     stains.g.clearRect(0, 0, W, H);
     startAct(0);
   }
@@ -1435,13 +1479,8 @@
     game.spawnT = 0.4;
     game.pending = null;
     setState('intertitle');
-    if (i === 0) {
-      SFX.bell(196, 0.1, 0.5);
-      SFX.bell(196, 1.6, 0.45);
-      SFX.bell(165, 3.1, 0.4);
-    } else {
-      SFX.bell(220, 0.1, 0.3);
-    }
+    SFX.init();
+    SFX.narrate('narr' + i, 1);
   }
 
   function endGame(reason) {
@@ -1501,8 +1540,8 @@
     });
     game.cutlets = game.epiWives.slice();
     addLabel('EPILOG', W / 2, 120, { size: 40, bg: '#151010', fg: '#efe6cf', life: 2.2 });
-    SFX.win();
-    if (SFX.canTalk()) SFX.say('zarty', 0.85);
+    SFX.init();
+    SFX.narrate('narrEpi', 1);
   }
 
   function actComplete() {
@@ -1675,7 +1714,17 @@
       }
     }
 
-    if (A.cat && !game.pending) {
+    if (game.sadT > 0) {
+      game.sadT -= dt;
+      if (game.sadT <= 0) {
+        game.sadT = 0;
+        addLabel('BABCIA JEST SMUTNA', W / 2, 160, { size: 32, bg: '#8e1b1b', fg: '#f3e9d2', life: 2.2, vy: -8 });
+        SFX.say('nie', 0.9);
+        SFX.say('zarty', 0.85, 0.75);
+        game.breathT = 0.2;
+      }
+    }
+    if (A.cat && !game.pending && !game.catDead) {
       game.catT -= dt;
       if (game.catT <= 0) {
         if (!game.cat) spawnCat();
@@ -2537,6 +2586,10 @@
       drawPaperLabel(g, 'POŚPIESZ SIĘ!', 335, 86, 16, 0.05, '#8e1b1b', '#f3e9d2', 16, Math.floor(game.clock * 3) % 2 ? 1 : 0.6);
     }
     drawBlok(g, 862, 10);
+    if (A.cat) {
+      if (game.catDead) drawPaperLabel(g, 'kotek †', 862, 130, 14, 0.05, '#151010', '#efe6cf', 44);
+      else drawPaperLabel(g, `kot ♥ ${game.catLives}/7`, 862, 130, 14, 0.05, '#efe5cc', '#1b130e', 44);
+    }
   }
 
   function drawHint(g) {
