@@ -14,6 +14,8 @@
   const READY = 0.15;
   const SM_STEP = 1 / 12;
   const HISCORE_KEY = 'kotlety-tluczone-rekord';
+  const HAND_MAX_HITS = 4;
+  const EPILOGUE_SCORE = 2400;
 
   const ACTS = [
     {
@@ -21,21 +23,21 @@
       hint: 'Dzwony biją na sumę. Rozbij kotlety na cienko, zanim zejdą z deski.',
       tip: 'klik lub spacja — uderzenie  •  w rytm sąsiadów = mocniej',
       timeout: 'Wybiła dziesiąta.',
-      quota: 4, time: 70, speed: 16, bpm: 80, conc: 2, esc: [9, 15], grandma: null, hours: [9, 10], thud: 0.3,
+      quota: 4, time: 70, speed: 16, bpm: 80, conc: 2, esc: [9, 15], grandma: [14, 20], cat: false, hours: [9, 10], thud: 0.3,
     },
     {
       roman: 'II', line: 'Niestrudzeni Polacy',
       hint: 'Za ścianą tłuką sąsiedzi. Uderzaj w ich rytm. Babcia przytrzyma mięso — nie bij jej po rękach.',
       tip: 'babcia przytrzymuje uciekinierów — omijaj jej ręce',
       timeout: 'Wybiło wpół do dwunastej.',
-      quota: 6, time: 80, speed: 26, bpm: 100, conc: 3, esc: [7, 12], grandma: [7, 12], hours: [10, 11.5], thud: 0.4,
+      quota: 6, time: 80, speed: 26, bpm: 100, conc: 3, esc: [7, 12], grandma: [7, 12], cat: false, hours: [10, 11.5], thud: 0.4,
     },
     {
       roman: 'III', line: 'Tłuczą kotlety',
       hint: 'Tłucze cały blok. Obiad o trzynastej.',
-      tip: 'cały blok tłucze — trzymaj rytm!',
+      tip: 'łapa kota kradnie kotlety — bij ją tłuczkiem!',
       timeout: 'Wybiła trzynasta.',
-      quota: 8, time: 85, speed: 36, bpm: 120, conc: 4, esc: [5.5, 10], grandma: [5, 9], hours: [11.5, 13], thud: 0.5,
+      quota: 8, time: 85, speed: 36, bpm: 120, conc: 4, esc: [5.5, 10], grandma: [5, 9], cat: true, hours: [11.5, 13], thud: 0.5,
     },
   ];
 
@@ -177,6 +179,7 @@
       const len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.noise = buf;
+      this.loadVoice();
     },
     toggleMute() {
       this.muted = !this.muted;
@@ -312,211 +315,102 @@
     win() {
       [[392, 0], [330, 0.45], [262, 0.9], [196, 1.6]].forEach(([f, d]) => this.bell(f, d, 0.35));
     },
-    // ---- głos babci: chrapliwy jak w „Granny”, a w nerwach zawodzący jak w „Styrta się pali”
+    // ---- głos babci: nagrania z voice/clips (dubele 1–4 + dyszenie 5–6)
 
-    // Nieregularne zapadanie się amplitudy — zdarte, trzeszczące gardło.
-    rattle(param, t, dur, rate, depth) {
-      param.setValueAtTime(1, t);
-      for (let x = t; x < t + dur;) {
-        const p = 1 / (rate * rand(0.6, 1.4));
-        param.setValueAtTime(1, x);
-        param.setValueAtTime(1 - depth * rand(0.6, 1), x + p * rand(0.3, 0.6));
-        x += p;
-      }
+    voice: { ready: false, loading: null, bank: {}, lastLine: 0 },
+    voiceFiles: {
+      ucieka: ['ucieka_1', 'ucieka_2'],
+      tlucz: ['tlucz_1', 'tlucz_2'],
+      szybko: ['szybko_1', 'szybko_2', 'szybko_3', 'szybko_4'],
+      jezus: ['jezus_1', 'jezus_2', 'jezus_3', 'jezus_4'],
+      auc: ['auc_1', 'auc_2', 'auc_3', 'auc_4'],
+      uwazaj: ['uwazaj_1', 'uwazaj_2', 'uwazaj_3', 'uwazaj_4'],
+      nie: ['nie1_1', 'nie1_2', 'nie1_3', 'nie1_4', 'nie2_1', 'nie2_2', 'nie2_3', 'nie2_4'],
+      zarty: ['zarty_1', 'zarty_2', 'zarty_3', 'zarty_4'],
+      ciucma: ['ciucma_1', 'ciucma_2'],
+      hehe: ['hehe_1'],
+      brawo: ['brawo_1', 'brawo_2'],
+      dobrze: ['dobrze_1', 'dobrze_2'],
+      trzymaj: ['trzymaj_1', 'trzymaj_2'],
+      pant: ['pant_5_loop', 'pant_6_loop'],
     },
-
-    // k: 0 = spokojna babcia, 1 = babcia na skraju wytrzymałości
+    loadVoice() {
+      if (this.voice.ready || this.voice.loading) return this.voice.loading;
+      if (!this.ok()) return Promise.resolve();
+      const names = [...new Set(Object.values(this.voiceFiles).flat())];
+      this.voice.loading = Promise.all(names.map(async (n) => {
+        try {
+          const res = await fetch(`voice/clips/${n}.mp3`);
+          const buf = await this.ctx.decodeAudioData(await res.arrayBuffer());
+          this.voice.bank[n] = buf;
+        } catch (e) { console.warn('voice clip', n, e); }
+      })).then(() => { this.voice.ready = true; });
+      return this.voice.loading;
+    },
+    say(kind, vol = 0.9, delay = 0) {
+      if (!this.ok()) return 0;
+      this.loadVoice();
+      const list = (this.voiceFiles[kind] || []).map((n) => this.voice.bank[n]).filter(Boolean);
+      if (!list.length) return 0;
+      const buf = list[Math.floor(Math.random() * list.length)];
+      const t = this.ctx.currentTime + delay;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.02);
+      g.gain.setValueAtTime(vol, t + Math.max(0.05, buf.duration - 0.08));
+      g.gain.linearRampToValueAtTime(0.0001, t + buf.duration + 0.02);
+      src.connect(g).connect(this.out);
+      src.start(t);
+      this.voice.lastLine = t + buf.duration;
+      return buf.duration;
+    },
+    canTalk() {
+      return this.ok() && this.ctx.currentTime >= (this.voice.lastLine || 0) - 0.05;
+    },
+    // k: 0 spokojna → 1 zniecierpliwiona; dyszenie z dubli 5 i 6
     breath(k, inhale) {
       if (!this.ok()) return;
-      const c = this.ctx, t = c.currentTime;
-      const dur = inhale ? lerp(0.95, 0.38, k) : lerp(1.2, 0.5, k);
-      const vol = (inhale ? 0.55 : 1) * lerp(0.05, 0.9, k);
-      const env = c.createGain();
-      env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(vol, t + dur * (inhale ? 0.65 : 0.2));
-      env.gain.linearRampToValueAtTime(0.0001, t + dur);
-      env.connect(this.out);
-      const am = c.createGain();
-      am.connect(env);
-      this.rattle(am.gain, t, dur, inhale ? lerp(20, 30, k) : lerp(26, 42, k), inhale ? lerp(0.3, 0.7, k) : lerp(0.45, 0.9, k));
-      const bank = c.createGain();
-      const forms = inhale ? [[1900, 9, 3], [3100, 7, 1.2], [700, 3, 0.8]] : [[480, 3, 2.2], [1150, 4, 1.4], [2500, 5, 0.6]];
-      for (const [f, q, a] of forms) {
-        const b = this.filter('bandpass', f, q);
-        if (inhale) {
-          b.frequency.setValueAtTime(f * 0.9, t);
-          b.frequency.linearRampToValueAtTime(f * 1.1, t + dur);
-        }
-        const g = c.createGain();
-        g.gain.value = a;
-        bank.connect(b).connect(g).connect(am);
-      }
-      this.noiseSrc(t, dur).connect(bank);
-      if (!inhale && k > 0.25) {
-        const o = c.createOscillator();
-        o.type = 'sawtooth';
-        o.frequency.setValueAtTime(lerp(88, 72, k), t);
-        o.frequency.linearRampToValueAtTime(lerp(76, 60, k), t + dur);
-        for (let x = t; x < t + dur; x += 0.03) o.detune.setValueAtTime(rand(-60, 60), x);
-        const vg = c.createGain();
-        vg.gain.value = (k - 0.25) * 0.5;
-        o.connect(vg).connect(bank);
-        o.start(t);
-        o.stop(t + dur + 0.05);
-      }
+      this.loadVoice();
+      const list = (this.voiceFiles.pant || []).map((n) => this.voice.bank[n]).filter(Boolean);
+      if (!list.length) return;
+      const buf = list[Math.floor(Math.random() * list.length)];
+      const t = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const rate = inhale ? lerp(1.05, 1.35, k) : lerp(0.92, 1.2, k);
+      src.playbackRate.value = rate;
+      const g = this.ctx.createGain();
+      const peak = (inhale ? 0.35 : 0.7) * lerp(0.08, 0.95, k);
+      const dur = buf.duration / rate;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + dur * (inhale ? 0.45 : 0.2));
+      g.gain.linearRampToValueAtTime(0.0001, t + dur);
+      src.connect(g).connect(this.out);
+      src.start(t);
     },
-
-    // Formantowa „mowa”: v = samogłoska/półsamogłoska, n = szczelinowa, c = zwarcie z plozją, p = pauza.
-    utter(segs, o = {}) {
-      if (!this.ok()) return;
-      const c = this.ctx, t0 = c.currentTime + (o.delay || 0), f0 = o.f0 || 300;
-      const total = segs.reduce((s, g) => s + g.d, 0), end = t0 + total + 0.15;
-      const osc = c.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(f0 * (segs[0].f || 1), t0);
-      const vib = c.createOscillator();
-      vib.frequency.value = o.vibRate || 6;
-      const vibG = c.createGain();
-      vibG.gain.value = f0 * (o.vib ?? 0.03);
-      vib.connect(vibG).connect(osc.frequency);
-      for (let x = t0; x < end; x += 0.025) osc.detune.setValueAtTime(rand(-1, 1) * (o.jitter ?? 25), x);
-      const voiced = c.createGain();
-      voiced.gain.value = 0;
-      osc.connect(voiced);
-      const noise = c.createBufferSource();
-      noise.buffer = this.noise;
-      noise.loop = true;
-      const asp = c.createGain();
-      asp.gain.value = 0;
-      noise.connect(asp);
-      const fric = this.filter('highpass', 4000, 0.7);
-      const fricG = c.createGain();
-      fricG.gain.value = 0;
-      noise.connect(fric).connect(fricG);
-
-      const master = c.createGain();
-      master.gain.value = o.vol ?? 0.3;
-      master.connect(this.out);
-      const am = c.createGain();
-      am.connect(master);
-      if (o.creak) this.rattle(am.gain, t0, total + 0.1, o.fry || 40, o.creak);
-      const bank = c.createGain();
-      voiced.connect(bank);
-      asp.connect(bank);
-      const F = [[6, 4.5], [8, 3.2], [9, 1.6]].map(([q, a]) => {
-        const b = this.filter('bandpass', 500, q), g = c.createGain();
-        g.gain.value = a;
-        bank.connect(b).connect(g).connect(am);
-        return b;
-      });
-      const chest = c.createGain();
-      chest.gain.value = 0.18;
-      voiced.connect(this.filter('lowpass', 900, 0.7)).connect(chest).connect(am);
-      fricG.connect(master);
-
-      let t = t0;
-      for (const s of segs) {
-        const te = t + s.d;
-        if (s.k === 'v') {
-          const fm = VOWELS[s.s];
-          F.forEach((b, i) => b.frequency.setTargetAtTime(fm[i], t, 0.012));
-          voiced.gain.setTargetAtTime(s.s === 'm' || s.s === 'n' ? 0.55 : 1, t, 0.008);
-          asp.gain.setTargetAtTime(o.breath ?? 0.15, t, 0.01);
-          fricG.gain.setTargetAtTime(0, t, 0.005);
-          osc.frequency.setTargetAtTime(f0 * (s.f ?? 1), t, 0.02);
-          if (s.f2) osc.frequency.setTargetAtTime(f0 * s.f2, t + s.d * 0.3, s.d * 0.35);
-          if (s.s === 'r') {
-            for (let x = t; x < te - 0.02; x += 0.04) {
-              voiced.gain.setValueAtTime(0.2, x + 0.02);
-              voiced.gain.setValueAtTime(1, x + 0.04);
-            }
-          }
-        } else if (s.k === 'n') {
-          voiced.gain.setTargetAtTime(s.voice ? 0.3 : 0, t, 0.006);
-          asp.gain.setTargetAtTime(0, t, 0.006);
-          fric.frequency.setValueAtTime(FRIC[s.s][0], t);
-          fricG.gain.setTargetAtTime(FRIC[s.s][1], t, 0.008);
-        } else {
-          voiced.gain.setTargetAtTime(0, t, 0.004);
-          asp.gain.setTargetAtTime(0, t, 0.004);
-          fricG.gain.setTargetAtTime(0, t, 0.004);
-          if (s.k === 'c') {
-            fric.frequency.setValueAtTime(1600, te - 0.012);
-            fricG.gain.setValueAtTime(0.7, te - 0.012);
-            fricG.gain.setTargetAtTime(0, te - 0.004, 0.006);
-          }
-        }
-        t = te;
-      }
-      voiced.gain.setTargetAtTime(0, t, 0.03);
-      asp.gain.setTargetAtTime(0, t, 0.03);
-      fricG.gain.setTargetAtTime(0, t, 0.01);
-      osc.start(t0);
-      vib.start(t0);
-      noise.start(t0, rand(1.5));
-      for (const n of [osc, vib, noise]) n.stop(end + 0.2);
+    shout(name) {
+      const map = { ucieka: 'ucieka', jezus: 'jezus', ludzie: 'zarty' };
+      this.say(map[name] || name, 1);
     },
-
-    // Wysoki, rozedrgany krzyk spanikowanej babci.
-    shout(name, k = 1, delay = 0, lift = 1) {
-      this.utter(PHRASES[name], {
-        f0: lerp(300, 370, k) * lift, vol: lerp(0.1, 0.17, k), delay,
-        creak: 0.3, fry: 55, vib: lerp(0.025, 0.05, k), vibRate: 6.5, breath: 0.25, jitter: 40,
-      });
+    hm() { this.say('uwazaj', 0.75); },
+    grumble(k) { this.say(Math.random() < 0.5 ? 'nie' : 'ciucma', lerp(0.55, 0.9, k)); },
+    growl() { this.say(Math.random() < 0.5 ? 'nie' : 'zarty', 0.95); },
+    praise() {
+      const pool = ['brawo', 'dobrze', 'trzymaj', 'hehe'];
+      this.say(pool[Math.floor(Math.random() * pool.length)], 0.85);
     },
-    // Niskie, chrapliwe „hm?” — babcia coś usłyszała.
-    hm() {
-      this.utter(PHRASES.hm, { f0: 135, vol: 0.22, creak: 0.6, fry: 34, vib: 0.01, breath: 0.4 });
+    warnEscape() {
+      const pool = ['ucieka', 'szybko', 'tlucz'];
+      this.say(pool[Math.floor(Math.random() * pool.length)], 0.95);
     },
-    grumble(k) {
-      this.utter(PHRASES.mhm, { f0: lerp(118, 100, k), vol: lerp(0.18, 0.32, k), creak: 0.75, fry: 30, vib: 0.012, breath: 0.35 });
-    },
-    growl(v) {
-      this.utter(PHRASES.grr, { f0: 92, vol: v, creak: 0.9, fry: 28, vib: 0.02, breath: 0.6, jitter: 70 });
-    },
-    step(v, delay = 0) {
-      if (!this.ok()) return;
-      const c = this.ctx, t = c.currentTime + delay;
-      this.tone('sine', 85, 38, t, 0.18, this.gain(t, 0.004, v, 0.16));
-      this.noiseSrc(t, 0.06).connect(this.filter('lowpass', 500, 0.7)).connect(this.gain(t, 0.002, v * 0.6, 0.05));
-      if (Math.random() < 0.6) {
-        const o = c.createOscillator(), ct = t + 0.03;
-        o.type = 'sawtooth';
-        o.frequency.value = rand(180, 320);
-        for (let x = ct; x < ct + 0.35; x += 0.008) o.detune.setValueAtTime(rand(-600, 600), x);
-        o.connect(this.filter('bandpass', 900, 2.5)).connect(this.gain(ct, 0.05, v * 0.25, 0.3));
-        o.start(ct);
-        o.stop(ct + 0.4);
-      }
-    },
-    // Babcia mamrocze, pomrukuje albo krąży po kuchni — zależnie od zniecierpliwienia.
     mutter(k) {
-      if (k > 0.7 && Math.random() < 0.4) this.shout('ludzie', k);
-      else if (Math.random() < 0.5) {
-        const v = lerp(0.15, 0.4, k);
-        this.step(v);
-        this.step(v * 0.9, lerp(0.75, 0.45, k));
-      } else this.grumble(k);
+      if (!this.canTalk()) return;
+      if (k > 0.65 && Math.random() < 0.45) this.say('zarty', 0.9);
+      else if (Math.random() < 0.55) this.say(Math.random() < 0.5 ? 'nie' : 'ciucma', lerp(0.5, 0.85, k));
+      else this.breath(k, false);
     },
-  };
-
-  const VOWELS = {
-    a: [850, 1300, 2600], e: [560, 1850, 2650], i: [330, 2350, 3000], y: [400, 1600, 2550],
-    o: [540, 950, 2500], u: [360, 780, 2400], m: [280, 1150, 2500], n: [300, 1500, 2600],
-    l: [380, 1050, 2500], r: [500, 1350, 2500], j: [300, 2250, 2900],
-  };
-  const FRIC = { s: [5000, 0.5], sz: [2400, 0.55], ś: [3400, 0.5], h: [900, 0.25] };
-  const sv = (s, d, f, f2) => ({ k: 'v', s, d, f, f2 });
-  const PHRASES = {
-    ucieka: [sv('u', 0.1, 1), { k: 'c', d: 0.035 }, { k: 'n', s: 'ś', d: 0.07 }, sv('i', 0.04, 1.2), sv('e', 0.1, 1.3), { k: 'c', d: 0.05 }, sv('a', 0.34, 1.4, 0.8)],
-    ludzie: [sv('l', 0.05, 1), sv('u', 0.13, 1.15), { k: 'c', d: 0.03 }, { k: 'n', s: 'ś', d: 0.05, voice: true }, sv('i', 0.04, 1.3), sv('e', 0.4, 1.45, 0.75)],
-    jezus: [
-      sv('j', 0.05, 1.1), sv('e', 0.12, 1.25), { k: 'n', s: 's', d: 0.07, voice: true }, sv('u', 0.1, 1.2), { k: 'n', s: 's', d: 0.1 },
-      { k: 'p', d: 0.05 }, sv('m', 0.07, 1.3), sv('a', 0.16, 1.5), sv('r', 0.05, 1.45), sv('j', 0.05, 1.4), sv('a', 0.36, 1.45, 0.8),
-    ],
-    hm: [sv('m', 0.4, 1, 1.4)],
-    mhm: [sv('m', 0.25, 1), { k: 'p', d: 0.07 }, sv('m', 0.42, 1.06, 0.85)],
-    grr: [sv('r', 0.38, 1, 0.8)],
   };
 
   // ---------------------------------------------------------------- tekstury
@@ -825,6 +719,7 @@
     shake: 0, hitStop: 0, pending: null, reason: '', bonus: 0,
     windows: new Float32Array(28), blokPulse: 0, lastSec: 0,
     breathT: 1.5, breathIn: false, sighT: 0, lastShout: -10,
+    catT: 4, cat: null, smashedHands: [], epiWives: [], epiHits: 0,
     hiscore: loadHi(), newRecord: false,
     weaveX: 0, weaveY: 0, flicker: 0.05,
   };
@@ -973,7 +868,7 @@
     game.combo = 0;
     addLabel('UCIEKŁ!', clamp(c.x, 140, W - 140), clamp(c.y, 160, H - 60), { size: 34, bg: '#151010', fg: '#efe6cf', life: 1.4 });
     SFX.fled();
-    SFX.growl(lerp(0.3, 0.5, impatience()));
+    SFX.growl();
     game.breathT = Math.min(game.breathT, 0.4);
     game.shake = Math.max(game.shake, 6);
     if (game.lives <= 0) endGame('Kotlety uciekły. Babcia straciła cierpliwość.');
@@ -988,6 +883,7 @@
     game.score += 100;
     addLabel('GOTOWY +100', c.x, c.y - 50, { size: 22, life: 1.3 });
     SFX.ding();
+    if (SFX.canTalk() && Math.random() < 0.7) SFX.praise();
   }
 
   function updateCutlet(c, dt, A, demo) {
@@ -1030,9 +926,9 @@
           c.escapeT -= dt;
           if (c.escapeT <= 0 && !c.escaping) {
             c.escaping = true;
-            if (game.clock - game.lastShout > 3.5) {
+            if (game.clock - game.lastShout > 3.5 && SFX.canTalk()) {
               game.lastShout = game.clock;
-              SFX.shout('ucieka', impatience());
+              SFX.warnEscape();
             }
           }
         }
@@ -1133,6 +1029,7 @@
       id: nextId++, kind, x: ex, y: ey, ex, ey, tx: target.x, ty: target.y, target,
       state: 'in', t: 0, grip: 0, speed, hurt: false, carry: null, dead: false,
       ang: Math.atan2(target.y - ey, target.x - ex), hold: rand(2.2, 3.2),
+      thick: 1, hits: 0, squash: 0, flatten: 0,
     };
     h.dx = h.x;
     h.dy = h.y;
@@ -1213,11 +1110,29 @@
           c.held = false;
           h.state = 'out';
         }
+      } else if (h.state === 'squash') {
+        h.t += dt;
+        h.squash = Math.min(1, h.t / 0.12);
+        if (h.t > 0.18) {
+          if (h.thick <= 0.2) {
+            h.state = 'smashed';
+            h.t = 0;
+            smashHandOntoBoard(h);
+          } else {
+            h.state = 'hold';
+            h.t = Math.min(h.t, h.hold * 0.4);
+            h.squash = 0;
+          }
+        }
+      } else if (h.state === 'smashed') {
+        h.t += dt;
+        if (h.t > 0.35) h.dead = true;
       } else if (h.state === 'out') {
         if (h.kind !== 'collect') h.grip = Math.max(0, h.grip - dt * 3);
         if (moveTo(h, h.ex, h.ey, h.speed * (h.hurt ? 1.5 : 0.9) * dt)) {
           h.dead = true;
           if (h.carry) h.carry.state = 'gone';
+          else if (h.kind === 'collect' && h.target && h.target.state === 'ready') h.target.collector = false;
         }
       }
       if (h.carry) {
@@ -1235,20 +1150,199 @@
     return lx > -500 && lx < 58 && Math.abs(ly) < 30;
   }
 
-  function hurtHand(h) {
-    h.hurt = true;
-    h.state = 'out';
+  function smashHandOntoBoard(h) {
+    game.smashedHands.push({
+      x: h.dx, y: h.dy, ang: h.dang, seed: h.id, life: 1,
+    });
+    // odcisk jak rozpłaszczony kotlet
+    stain(h.dx, h.dy, 38, 'rgba(180,90,70,0.35)');
+    drawWaffle(stains.g, h.dx, h.dy, h.dang, 54, 'rgba(90,35,25,0.28)');
     if (h.target && h.kind === 'grandma') h.target.held = false;
     game.lives--;
     game.combo = 0;
-    addLabel('JEZUS MARIA!', mallet.x, mallet.y - 40, { size: 36, bg: '#8e1b1b', fg: '#f3e9d2', life: 1.3 });
-    SFX.shout('jezus', 1);
+    addLabel('JEZUS MARIA!', h.dx, h.dy - 50, { size: 36, bg: '#8e1b1b', fg: '#f3e9d2', life: 1.4 });
+    SFX.say('jezus', 1);
+    if (Math.random() < 0.6) SFX.say('zarty', 0.95, 0.9);
     game.lastShout = game.clock;
-    SFX.thwack(0.6);
-    game.breathT = Math.min(game.breathT, 0.7);
-    game.shake = 12;
-    game.hitStop = 0.08;
-    if (game.lives <= 0) endGame('Babcia dostała tłuczkiem po rękach. Obiad odwołany.');
+    game.breathT = Math.min(game.breathT, 0.35);
+    game.shake = 14;
+    if (game.lives <= 0) endGame('Babcia została rozpłaszczona na desce. Obiad odwołany.');
+  }
+
+  function hurtHand(h) {
+    SFX.thwack(0.7);
+    juice(mallet.x, mallet.y, 8);
+    game.shake = Math.max(game.shake, 7);
+    game.hitStop = 0.05;
+    game.combo = 0;
+
+    // Ręka zbierająca gotowy kotlet — nie zabija gry i nie blokuje aktu.
+    if (h.kind === 'collect') {
+      h.hurt = true;
+      h.state = 'out';
+      if (h.target && h.target.state === 'ready') h.target.collector = false;
+      addLabel('AUĆ!', mallet.x, mallet.y - 36, { size: 28, bg: '#8e1b1b', fg: '#f3e9d2', life: 0.9 });
+      if (SFX.canTalk()) SFX.say('auc', 0.9);
+      return;
+    }
+
+    // Babcia: kolejne uderzenia rozpłaszczają rękę jak kotlet.
+    h.hits++;
+    h.thick = Math.max(0.12, 1 - h.hits / HAND_MAX_HITS);
+    h.flatten = 1 - h.thick;
+    h.state = 'squash';
+    h.t = 0;
+    h.squash = 0;
+    if (h.target) {
+      h.target.held = true;
+      h.target.escaping = false;
+    }
+    if (h.hits < HAND_MAX_HITS) {
+      addLabel('AUĆ!', mallet.x, mallet.y - 40, { size: 30, bg: '#efe5cc', fg: '#8e1b1b', life: 0.8 });
+      if (SFX.canTalk()) SFX.say(Math.random() < 0.5 ? 'auc' : 'uwazaj', 0.95);
+      game.breathT = Math.min(game.breathT, 0.5);
+    }
+    // przy ostatnim uderzeniu smashHandOntoBoard odpali się z updateHands
+  }
+
+
+  // ---------------------------------------------------------------- łapa kota (akt III)
+
+  function spawnCat() {
+    if (game.cat) return;
+    const cand = game.cutlets.filter((c) => c.state === 'alive' || c.state === 'ready');
+    if (!cand.length) return;
+    const target = cand[randi(0, cand.length - 1)];
+    const side = randi(0, 3);
+    const edge = [
+      { x: -80, y: target.y + rand(-30, 30) },
+      { x: W + 80, y: target.y + rand(-30, 30) },
+      { x: target.x + rand(-40, 40), y: -80 },
+      { x: target.x + rand(-40, 40), y: H + 80 },
+    ][side];
+    game.cat = {
+      x: edge.x, y: edge.y, tx: target.x, ty: target.y, target,
+      state: 'in', t: 0, ang: Math.atan2(target.y - edge.y, target.x - edge.x),
+      dx: edge.x, dy: edge.y, dang: 0, speed: 260, stealT: 0,
+    };
+    SFX.whoosh(0.1);
+  }
+
+  function updateCat(dt) {
+    const cat = game.cat;
+    if (!cat) return;
+    const c = cat.target;
+    if (cat.state === 'in') {
+      if (!c || (c.state !== 'alive' && c.state !== 'ready')) { cat.state = 'out'; }
+      else {
+        cat.tx = c.x; cat.ty = c.y;
+        cat.ang = Math.atan2(cat.ty - cat.y, cat.tx - cat.x);
+        const step = cat.speed * dt;
+        const dx = cat.tx - cat.x, dy = cat.ty - cat.y, d = Math.hypot(dx, dy);
+        if (d <= 28) { cat.state = 'steal'; cat.t = 0; cat.stealT = 0; }
+        else { cat.x += (dx / d) * step; cat.y += (dy / d) * step; }
+      }
+    } else if (cat.state === 'steal') {
+      cat.t += dt; cat.stealT += dt;
+      if (c && (c.state === 'alive' || c.state === 'ready')) {
+        c.x = lerp(c.x, cat.x, 0.2); c.y = lerp(c.y, cat.y, 0.2);
+        c.held = true; c.escaping = false;
+      }
+      if (cat.stealT > 0.85) {
+        if (c && (c.state === 'alive' || c.state === 'ready')) {
+          if (c.state === 'ready') game.finished = Math.max(0, game.finished - 1);
+          c.state = 'fled';
+          c.heading = cat.ang + Math.PI;
+          game.combo = 0;
+          addLabel('KOT UKRADŁ!', clamp(cat.x, 140, W - 140), clamp(cat.y, 160, H - 60), { size: 28, bg: '#151010', fg: '#efe6cf', life: 1.2 });
+          SFX.fled();
+          if (SFX.canTalk()) SFX.say('ciucma', 0.9);
+          game.lives--;
+          if (game.lives <= 0) endGame('Kot zjadł obiad. Babcia nie wybaczy.');
+        }
+        cat.state = 'out';
+      }
+    } else if (cat.state === 'out' || cat.state === 'hit') {
+      cat.t += dt;
+      const step = cat.speed * 1.4 * dt;
+      cat.x += Math.cos(cat.ang + Math.PI) * step;
+      cat.y += Math.sin(cat.ang + Math.PI) * step;
+      if (c && cat.state === 'hit') { c.held = false; }
+      if (cat.x < -120 || cat.x > W + 120 || cat.y < -120 || cat.y > H + 120 || cat.t > 1.4) {
+        if (c && cat.state === 'hit') c.held = false;
+        game.cat = null;
+      }
+    }
+    cat.dx = cat.x + jit(77, 1, 0.6);
+    cat.dy = cat.y + jit(77, 2, 0.6);
+    cat.dang = cat.ang + jit(77, 3, 0.03);
+  }
+
+  function catHit(px, py) {
+    const cat = game.cat;
+    if (!cat || cat.state === 'out' || cat.state === 'hit') return false;
+    return Math.hypot(px - cat.dx, py - cat.dy) < 46;
+  }
+
+  function swatCat() {
+    const cat = game.cat;
+    if (!cat) return;
+    cat.state = 'hit';
+    cat.t = 0;
+    if (cat.target) cat.target.held = false;
+    game.score += 40;
+    addLabel('A KOTU!', cat.dx, cat.dy - 40, { size: 24, bg: '#efe5cc', fg: '#1b130e', life: 0.9 });
+    SFX.thwack(0.8);
+    SFX.squish(0.2);
+    if (SFX.canTalk() && Math.random() < 0.5) SFX.say('hehe', 0.7);
+    game.shake = Math.max(game.shake, 6);
+    juice(cat.dx, cat.dy, 4);
+  }
+
+  function drawCat(g, cat) {
+    if (!cat) return;
+    g.save();
+    g.translate(cat.dx, cat.dy);
+    g.rotate(cat.dang);
+    const scare = cat.state === 'hit' ? 1 : 0;
+    g.scale(1 + scare * 0.1, 1 - scare * 0.15);
+    // cień
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    ellipse(g, 8, 10, 36, 22);
+    g.fill();
+    // przedramię
+    g.fillStyle = '#c4b39a';
+    rr(g, -70, -16, 78, 32, 14);
+    g.fill();
+    g.strokeStyle = '#5a4a38';
+    g.lineWidth = 1.2;
+    g.stroke();
+    // łapa
+    ellipse(g, 18, 0, 28, 24);
+    g.fillStyle = '#d8cbb4';
+    g.fill();
+    g.stroke();
+    // opuszki
+    g.fillStyle = '#e8a0a8';
+    [[0, -10], [12, -6], [16, 4], [10, 12], [-2, 8]].forEach(([x, y], i) => {
+      ellipse(g, 22 + x * 0.7, y * 0.7, i ? 5 : 7, i ? 4.5 : 6);
+      g.fill();
+    });
+    // pazury
+    g.strokeStyle = '#2a2218';
+    g.lineWidth = 1.6;
+    for (let k = -1; k <= 1; k++) {
+      g.beginPath();
+      g.moveTo(34, k * 8);
+      g.lineTo(48 + scare * 6, k * 10);
+      g.stroke();
+    }
+    if (cat.state === 'steal') {
+      g.restore();
+      drawPaperLabel(g, 'miau…', cat.dx, cat.dy - 36, 14, 0.05, '#efe5cc', '#1b130e', 88);
+      return;
+    }
+    g.restore();
   }
 
   // ---------------------------------------------------------------- krople soku
@@ -1354,22 +1448,49 @@
     game.particles = [];
     game.labels = [];
     if (kind === 'victory') {
-      setState('victory');
-      const c = makeCutlet(425, 340, { state: 'alive', breaded: true, size: 44, heading: -0.35 });
-      c.sp.fill(1.75);
-      c.meanSp = 1.75;
-      c.thick = 0.12;
-      c.held = true;
-      game.cutlets = [c];
-      SFX.win();
+      if (game.score >= EPILOGUE_SCORE) startEpilogue();
+      else showVictoryPlate();
     } else {
       setState('gameover');
       game.reason = reason;
-      SFX.shout('ludzie', 1);
-      SFX.shout('ludzie', 1, 0.85, 1.12);
+      SFX.say('zarty', 1);
+      SFX.say('nie', 0.95, 0.85);
       game.cutlets = [makeCutlet(20, 455, { state: 'alive', heading: 0, size: 34 })];
       SFX.lose(2);
     }
+  }
+
+  function showVictoryPlate() {
+    setState('victory');
+    const c = makeCutlet(425, 340, { state: 'alive', breaded: true, size: 44, heading: -0.35 });
+    c.sp.fill(1.75);
+    c.meanSp = 1.75;
+    c.thick = 0.12;
+    c.held = true;
+    game.cutlets = [c];
+    SFX.win();
+    if (SFX.canTalk()) SFX.praise();
+  }
+
+  function startEpilogue() {
+    setState('epilogue');
+    game.epiHits = 0;
+    game.cat = null;
+    game.hands = [];
+    const names = ['JOANNA', 'ZUZANNA'];
+    game.epiWives = names.map((name, i) => {
+      const c = makeCutlet(340 + i * 220, 340, { state: 'alive', size: 48, heading: rand(-0.4, 0.4) });
+      c.wife = name;
+      c.thick = 1;
+      c.held = true;
+      c.sp.fill(1);
+      c.meanSp = 1;
+      return c;
+    });
+    game.cutlets = game.epiWives.slice();
+    addLabel('EPILOG', W / 2, 120, { size: 40, bg: '#151010', fg: '#efe6cf', life: 2.2 });
+    SFX.win();
+    if (SFX.canTalk()) SFX.say('zarty', 0.85);
   }
 
   function actComplete() {
@@ -1423,9 +1544,15 @@
     const rhythm = Math.min(game.beatAcc, iv - game.beatAcc) < 0.1;
     const px = mallet.x, py = mallet.y;
 
+    if (catHit(px, py)) {
+      swatCat();
+      snapNow();
+      return;
+    }
+
     for (let i = game.hands.length - 1; i >= 0; i--) {
       const h = game.hands[i];
-      if (h.hurt || h.state === 'out') continue;
+      if (h.hurt || h.state === 'out' || h.state === 'smashed') continue;
       if (handHit(h, px, py)) {
         hurtHand(h);
         snapNow();
@@ -1536,11 +1663,25 @@
       }
     }
 
+    if (A.cat && !game.pending) {
+      game.catT -= dt;
+      if (game.catT <= 0) {
+        if (!game.cat) spawnCat();
+        game.catT = rand(5, 9);
+      }
+    }
     updateCutlets(dt, A, false);
     updateHands(dt);
+    updateCat(dt);
     updateParticles(dt);
 
-    if (done && !game.pending && !game.cutlets.some((c) => c.state !== 'fled')) actComplete();
+    // Akt kończy się, gdy wypełniono kontyngent i na desce nie ma już żywego / gotowego mięsa.
+    const blocking = game.cutlets.some((c) => c.state === 'drop' || c.state === 'alive' || c.state === 'ready' || c.state === 'carried');
+    if (done && !game.pending && !blocking) actComplete();
+    // Awaryjnie: gotowy kotlet bez ręki zbierającej (np. po uderzeniu) — wezwij rękę ponownie.
+    for (const c of game.cutlets) {
+      if (c.state === 'ready' && !c.collector && !game.hands.some((h) => h.target === c && h.kind === 'collect')) spawnCollect(c);
+    }
   }
 
   function update(dt) {
@@ -1558,6 +1699,8 @@
     game.blokPulse = Math.max(0, game.blokPulse - dt * 4);
     for (let i = 0; i < 28; i++) game.windows[i] = Math.max(0, game.windows[i] - dt * 1.5);
     updateLabels(dt);
+    for (const sh of game.smashedHands) sh.life -= dt * 0.15;
+    game.smashedHands = game.smashedHands.filter((sh) => sh.life > 0);
     if (game.hitStop > 0) {
       game.hitStop -= dt;
       return;
@@ -1595,15 +1738,83 @@
       }
       case 'victory': {
         const c = game.cutlets[0];
-        c.faceOn = game.stateT > 2;
-        c.blinkT -= dt;
-        if (c.blinkT <= 0) {
-          c.blink = 0.18;
-          c.blinkT = rand(1.2, 3.5);
+        if (c) {
+          c.faceOn = game.stateT > 2;
+          c.blinkT -= dt;
+          if (c.blinkT <= 0) {
+            c.blink = 0.18;
+            c.blinkT = rand(1.2, 3.5);
+          }
+          c.blink = Math.max(0, c.blink - dt);
         }
-        c.blink = Math.max(0, c.blink - dt);
         break;
       }
+      case 'epilogue':
+        updateEpilogue(dt);
+        break;
+    }
+  }
+
+  function updateEpilogue(dt) {
+    for (const c of game.epiWives) {
+      c.blinkT -= dt;
+      if (c.blinkT <= 0) { c.blink = 0.14; c.blinkT = rand(1.2, 3); }
+      c.blink = Math.max(0, c.blink - dt);
+      c.flinch = Math.max(0, c.flinch - dt * 3);
+      c.mouth = Math.max(0, c.mouth - dt * 2);
+      snapCutlet(c);
+    }
+    updateParticles(dt);
+    if (game.epiWives.every((c) => c.thick <= READY) && game.stateT > 1) {
+      // po rozpłaszczeniu żon — wróć do talerza zwycięstwa
+      if (!game.pendingEpi) game.pendingEpi = 1.6;
+    }
+    if (game.pendingEpi) {
+      game.pendingEpi -= dt;
+      if (game.pendingEpi <= 0) {
+        game.pendingEpi = 0;
+        showVictoryPlate();
+      }
+    }
+  }
+
+  function strikeEpilogue() {
+    if (mallet.cool > 0) return;
+    mallet.cool = 0.09;
+    mallet.lift = 0;
+    const px = mallet.x, py = mallet.y;
+    for (const c of game.epiWives) {
+      if (c.thick <= READY) continue;
+      const hit = hitCutlet(c, px, py);
+      if (!hit) continue;
+      applyPound(c, hit, 1.3);
+      c.flinch = 1;
+      c.mouth = 1;
+      juice(px, py, 10);
+      SFX.thwack(1);
+      game.shake = 6;
+      game.epiHits++;
+      game.score += 15;
+      addLabel(c.wife, px, py - 50, { size: 18, bg: '#8e1b1b', fg: '#f3e9d2', life: 0.7 });
+      if (c.thick <= READY) {
+        addLabel('ROZPŁASZCZONA', c.x, c.y - 60, { size: 22, bg: '#151010', fg: '#efe6cf', life: 1.2 });
+        if (SFX.canTalk()) SFX.say(Math.random() < 0.5 ? 'brawo' : 'zarty', 0.85);
+      }
+      snapNow();
+      return;
+    }
+    SFX.knock(0.4);
+  }
+
+  function drawEpilogue(g) {
+    drawScene(g);
+    drawRansom(g, 'EPILOG', W / 2, 56, 44, 11);
+    drawPaperLabel(g, 'Kotletami tłucze się żony Jacka Kaczmarskiego', W / 2, 108, 20, -0.02, '#efe5cc', '#1b130e', 66);
+    drawPaperLabel(g, 'Joanna  •  Zuzanna — rozbij na cienko', W / 2, 148, 16, 0.03, '#151010', '#efe6cf', 67);
+    if (game.epiWives.every((c) => c.thick <= READY)) {
+      drawPaperLabel(g, 'Mury runą, kotlety też…', W / 2, 560, 22, -0.02, '#8e1b1b', '#f3e9d2', 68);
+    } else {
+      drawPaperLabel(g, 'bardzo dobry wynik zasłużył na bis', W / 2, 575, 15, 0.02, '#efe5cc', '#1b130e', 69);
     }
   }
 
@@ -1865,9 +2076,25 @@
     g.save();
     g.translate(h.dx, h.dy);
     g.rotate(h.dang);
-    g.scale(HAND_S, HAND_S);
-    if (h.hurt) g.translate(jit(h.id, 5, 3), jit(h.id, 6, 3));
+    const flat = h.kind === 'grandma' ? (h.flatten || 0) : 0;
+    const squash = h.squash || 0;
+    const sx = HAND_S * (1 + flat * 0.85 + squash * 0.35);
+    const sy = HAND_S * (1 - flat * 0.72 - squash * 0.45);
+    g.scale(sx, Math.max(0.18, sy));
+    if (h.hurt || h.state === 'squash') g.translate(jit(h.id, 5, 3), jit(h.id, 6, 3));
 
+    // ręka zbierająca: jasny fartuch zamiast kwiecistego swetra babci
+    if (h.kind === 'collect') {
+      g.fillStyle = '#d8d2c4';
+      g.fillRect(-520, -29, 494, 58);
+      g.fillStyle = 'rgba(0,0,0,0.18)';
+      g.fillRect(-520, 14, 494, 15);
+      g.strokeStyle = '#6a6458';
+      g.lineWidth = 1.2;
+      g.strokeRect(-520, -29, 494, 58);
+      g.fillStyle = '#f4efe4';
+      g.fillRect(-34, -30, 9, 60);
+    } else {
     g.fillStyle = fabric;
     g.fillRect(-520, -29, 494, 58);
     g.fillStyle = 'rgba(0,0,0,0.28)';
@@ -1883,8 +2110,9 @@
       ellipse(g, -24, -25 + k * 10, 5, 5);
       g.fill();
     }
+    }
 
-    g.fillStyle = SKIN;
+    g.fillStyle = flat > 0.35 ? `hsl(350,35%,${55 - flat * 18}%)` : SKIN;
     g.fillRect(-26, -17, 22, 34);
 
     const fingers = [[-0.42, 30], [-0.14, 37], [0.12, 35], [0.38, 28]];
@@ -1955,11 +2183,32 @@
       g.quadraticCurveTo(0, -10 + k * 7, 16, -11 + k * 9);
       g.stroke();
     }
-    if (h.hurt) {
-      g.fillStyle = 'rgba(210,30,30,0.3)';
+    if (h.hurt || flat > 0.2) {
+      g.fillStyle = `rgba(210,30,30,${0.2 + flat * 0.35})`;
       ellipse(g, 4, 0, 30, 24);
       g.fill();
     }
+    if (flat > 0.15) {
+      for (let k = 0; k < Math.ceil(flat * 4); k++) {
+        drawWaffle(g, -6 + k * 10, -4 + (k % 2) * 8, h.dang * 0.2, 22, 'rgba(80,10,20,0.25)');
+      }
+    }
+    g.restore();
+  }
+
+  function drawSmashedHand(g, sh) {
+    g.save();
+    g.globalAlpha = clamp(sh.life, 0, 1);
+    g.translate(sh.x, sh.y);
+    g.rotate(sh.ang);
+    g.scale(HAND_S * 1.7, HAND_S * 0.22);
+    g.fillStyle = '#c99988';
+    ellipse(g, 0, 0, 46, 30);
+    g.fill();
+    g.strokeStyle = '#5a3626';
+    g.lineWidth = 1.2;
+    g.stroke();
+    drawWaffle(g, 0, 0, 0.2, 50, 'rgba(70,15,20,0.35)');
     g.restore();
   }
 
@@ -2334,10 +2583,15 @@
         drawPaperLabel(g, 'ucieka!', c.dx, c.dy - c.size * c.meanSp - 16, 15, jit(c.id, 77, 0.08), '#efe5cc', '#8e1b1b', c.id);
       }
     }
+    for (const sh of game.smashedHands) drawSmashedHand(g, sh);
     drawParticles(g);
     for (const h of game.hands) {
       if (h.carry) drawCutlet(g, h.carry);
       drawHand(g, h);
+    }
+    if (game.cat) drawCat(g, game.cat);
+    for (const c of list) {
+      if (c.wife) drawPaperLabel(g, c.wife, c.dx, c.dy - c.size * c.meanSp - 18, 16, -0.04, '#151010', '#efe6cf', c.id + 9);
     }
   }
 
@@ -2434,7 +2688,8 @@
       'Mysz — tłuczek. Klik lub spacja — uderzenie.',
       'Rozbij kotlet na cienko, zanim zejdzie z deski.',
       'Uderzaj w rytm sąsiadów zza ściany — mocniej i za więcej punktów.',
-      'Nie tłucz gotowego kotleta. I nie bij babci po rękach.',
+      'Nie tłucz gotowego kotleta. Rękę babci można rozpłaszczyć — ostrożnie.',
+      'W akcie III kot kradnie kotlety. Wysoki wynik = epilog o żonach Kaczmarskiego.',
       'M — dźwięk   •   P — pauza',
     ], W / 2, 432, 17, 0.012, '#d8c7a0', '#2a1208', 71);
     if (Math.floor(game.clock * 1.6) % 2 === 0) drawPaperLabel(g, 'kliknij, aby rozpocząć seans', W / 2, 540, 22, -0.02, '#8e1b1b', '#f3e9d2', 81);
@@ -2649,6 +2904,9 @@
       case 'victory':
         drawVictory(g);
         break;
+      case 'epilogue':
+        drawEpilogue(g);
+        break;
     }
     if (game.state !== 'intertitle' && !game.paused) drawMallet(g);
     drawLabels(g);
@@ -2679,6 +2937,9 @@
         break;
       case 'play':
         strike();
+        break;
+      case 'epilogue':
+        strikeEpilogue();
         break;
       case 'gameover':
       case 'victory':
