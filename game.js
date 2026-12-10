@@ -269,11 +269,41 @@
       bp.frequency.exponentialRampToValueAtTime(400, t + 0.4);
       this.noiseSrc(t, 0.45).connect(bp).connect(this.gain(t, 0.15, v, 0.25));
     },
-    ding() {
+    ding() { this.gong(); },
+    gong() {
       if (!this.ok()) return;
-      const t = this.ctx.currentTime;
-      this.tone('sine', 1568, 1568, t, 0.9, this.gain(t, 0.002, 0.16, 0.8));
-      this.tone('sine', 3136, 3136, t, 0.4, this.gain(t, 0.002, 0.05, 0.35));
+      const c = this.ctx, t = c.currentTime;
+      [[78, 0.55, 1.8], [117, 0.28, 1.4], [156, 0.12, 1.0], [98, 0.18, 1.2]].forEach(([f, a, d]) => {
+        const o = c.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f, t);
+        o.frequency.exponentialRampToValueAtTime(f * 0.92, t + d);
+        const lp = this.filter('lowpass', 420, 0.7);
+        o.connect(lp).connect(this.gain(t, 0.01, a, d));
+        o.start(t);
+        o.stop(t + d + 0.05);
+      });
+      this.noiseSrc(t, 0.12).connect(this.filter('bandpass', 180, 2)).connect(this.gain(t, 0.005, 0.22, 0.2));
+    },
+    grunt(v = 0.55) {
+      if (!this.ok()) return;
+      const c = this.ctx, t = c.currentTime;
+      const dur = rand(0.12, 0.28);
+      const o = c.createOscillator();
+      o.type = 'sawtooth';
+      const f0 = rand(85, 130);
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f0 * rand(0.7, 0.85), t + dur);
+      for (let x = t; x < t + dur; x += 0.012) o.detune.setValueAtTime(rand(-80, 80), x);
+      const vg = c.createGain();
+      vg.gain.setValueAtTime(0.0001, t);
+      vg.gain.linearRampToValueAtTime(v * 0.55, t + 0.02);
+      vg.gain.linearRampToValueAtTime(0.0001, t + dur);
+      o.connect(this.filter('bandpass', 320, 3.5)).connect(this.filter('lowpass', 700, 0.8)).connect(vg).connect(this.out);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+      const bp = this.filter('bandpass', rand(400, 700), 2.2);
+      this.noiseSrc(t, dur).connect(bp).connect(this.gain(t, 0.01, v * 0.35, dur * 0.85));
     },
     tear() {
       if (!this.ok()) return;
@@ -395,16 +425,16 @@
         const t = this.ctx.currentTime;
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
-        const rate = inhale ? lerp(1.05, 1.35, k) : lerp(0.92, 1.2, k);
-        src.playbackRate.value = rate;
+        src.playbackRate.value = 1;
         const g = this.ctx.createGain();
-        const peak = (inhale ? 0.35 : 0.7) * lerp(0.08, 0.95, k);
-        const dur = buf.duration / rate;
+        const peak = (inhale ? 0.32 : 0.65) * lerp(0.1, 0.95, k);
+        const dur = Math.min(buf.duration, inhale ? 1.1 : 1.35);
         g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(peak, t + dur * (inhale ? 0.45 : 0.2));
+        g.gain.linearRampToValueAtTime(peak, t + dur * (inhale ? 0.4 : 0.18));
         g.gain.linearRampToValueAtTime(0.0001, t + dur);
         src.connect(g).connect(this.out);
         src.start(t);
+        src.stop(t + dur + 0.05);
       };
       if (this.voice.ready) go();
       else this.loadVoice().then(go);
@@ -425,9 +455,8 @@
       this.say(pool[Math.floor(Math.random() * pool.length)], 0.95);
     },
     mutter(k) {
-      if (!this.canTalk()) return;
-      if (k > 0.65 && Math.random() < 0.45) this.say('zarty', 0.9);
-      else if (Math.random() < 0.55) this.say(Math.random() < 0.5 ? 'nie' : 'ciucma', lerp(0.5, 0.85, k));
+      if (Math.random() < 0.82) this.grunt(lerp(0.35, 0.85, k));
+      else if (k > 0.75 && this.canTalk() && Math.random() < 0.35) this.say('nie', 0.55);
       else this.breath(k, false);
     },
     meow(vol = 0.95) { return this.say('kot', vol); },
@@ -942,8 +971,8 @@
     game.finished++;
     game.score += 100;
     addLabel('GOTOWY +100', c.x, c.y - 50, { size: 22, life: 1.3 });
-    SFX.ding();
-    if (SFX.canTalk() && Math.random() < 0.7) SFX.praise();
+    SFX.gong();
+    if (SFX.canTalk() && Math.random() < 0.18) SFX.praise();
   }
 
   function updateCutlet(c, dt, A, demo) {
@@ -1225,7 +1254,9 @@
     if (game.cat || game.catDead || game.catLives <= 0) return;
     const cand = game.cutlets.filter((c) => c.state === 'alive' || c.state === 'ready');
     if (!cand.length) return;
-    const target = cand[randi(0, cand.length - 1)];
+    const prefer = cand.filter((c) => c.state === 'ready' || c.escaping);
+    const pool = prefer.length ? prefer : cand;
+    const target = pool[randi(0, pool.length - 1)];
     const side = randi(0, 3);
     const edge = [
       { x: -80, y: target.y + rand(-30, 30) },
@@ -1236,7 +1267,7 @@
     game.cat = {
       x: edge.x, y: edge.y, ex: edge.x, ey: edge.y, tx: target.x, ty: target.y, target,
       state: 'in', t: 0, ang: Math.atan2(target.y - edge.y, target.x - edge.x),
-      dx: edge.x, dy: edge.y, dang: 0, speed: 260, stealT: 0,
+      dx: edge.x, dy: edge.y, dang: 0, speed: rand(340, 420), stealT: 0,
     };
     SFX.whoosh(0.1);
   }
@@ -1252,7 +1283,7 @@
         cat.ang = Math.atan2(cat.ty - cat.y, cat.tx - cat.x);
         const step = cat.speed * dt;
         const dx = cat.tx - cat.x, dy = cat.ty - cat.y, d = Math.hypot(dx, dy);
-        if (d <= 28) { cat.state = 'steal'; cat.t = 0; cat.stealT = 0; }
+        if (d <= 34) { cat.state = 'steal'; cat.t = 0; cat.stealT = 0; }
         else { cat.x += (dx / d) * step; cat.y += (dy / d) * step; }
       }
     } else if (cat.state === 'steal') {
@@ -1261,7 +1292,7 @@
         c.x = lerp(c.x, cat.x, 0.2); c.y = lerp(c.y, cat.y, 0.2);
         c.held = true; c.escaping = false;
       }
-      if (cat.stealT > 0.85) {
+      if (cat.stealT > 0.48) {
         if (c && (c.state === 'alive' || c.state === 'ready')) {
           if (c.state === 'ready') game.finished = Math.max(0, game.finished - 1);
           c.state = 'fled';
@@ -1606,10 +1637,11 @@
     if (game.breathT > 0) return;
     game.breathIn = !game.breathIn;
     SFX.breath(k, game.breathIn);
-    if (game.breathIn) game.breathT = lerp(0.9, 0.35, k);
+    if (game.breathIn) game.breathT = lerp(0.95, 0.4, k);
     else {
-      game.breathT = (lerp(1.1, 0.45, k) + lerp(1.8, 0.12, k)) * rand(0.85, 1.15);
-      if (k > 0.3 && Math.random() < k * 0.3) game.sighT = lerp(1.1, 0.45, k);
+      game.breathT = (lerp(1.15, 0.55, k) + lerp(1.6, 0.35, k)) * rand(0.9, 1.1);
+      if (k > 0.35 && Math.random() < 0.08 + k * 0.1) game.sighT = lerp(0.9, 0.35, k);
+      else if (k > 0.25 && Math.random() < 0.2 + k * 0.25) SFX.grunt(lerp(0.3, 0.7, k));
     }
   }
 
@@ -1764,7 +1796,7 @@
       game.catT -= dt;
       if (game.catT <= 0) {
         if (!game.cat) spawnCat();
-        game.catT = rand(5, 9);
+        game.catT = rand(1.6, 3.2);
       }
     }
     updateCutlets(dt, A, false);
