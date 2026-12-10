@@ -14,7 +14,6 @@
   const READY = 0.15;
   const SM_STEP = 1 / 12;
   const HISCORE_KEY = 'kotlety-tluczone-rekord';
-  const HAND_MAX_HITS = 4;
   const EPILOGUE_SCORE = 2400;
 
   const ACTS = [
@@ -719,7 +718,7 @@
     shake: 0, hitStop: 0, pending: null, reason: '', bonus: 0,
     windows: new Float32Array(28), blokPulse: 0, lastSec: 0,
     breathT: 1.5, breathIn: false, sighT: 0, lastShout: -10,
-    catT: 4, cat: null, smashedHands: [], epiWives: [], epiHits: 0,
+    catT: 4, cat: null, epiWives: [], epiHits: 0,
     hiscore: loadHi(), newRecord: false,
     weaveX: 0, weaveY: 0, flicker: 0.05,
   };
@@ -1029,7 +1028,6 @@
       id: nextId++, kind, x: ex, y: ey, ex, ey, tx: target.x, ty: target.y, target,
       state: 'in', t: 0, grip: 0, speed, hurt: false, carry: null, dead: false,
       ang: Math.atan2(target.y - ey, target.x - ex), hold: rand(2.2, 3.2),
-      thick: 1, hits: 0, squash: 0, flatten: 0,
     };
     h.dx = h.x;
     h.dy = h.y;
@@ -1110,23 +1108,6 @@
           c.held = false;
           h.state = 'out';
         }
-      } else if (h.state === 'squash') {
-        h.t += dt;
-        h.squash = Math.min(1, h.t / 0.12);
-        if (h.t > 0.18) {
-          if (h.thick <= 0.2) {
-            h.state = 'smashed';
-            h.t = 0;
-            smashHandOntoBoard(h);
-          } else {
-            h.state = 'hold';
-            h.t = Math.min(h.t, h.hold * 0.4);
-            h.squash = 0;
-          }
-        }
-      } else if (h.state === 'smashed') {
-        h.t += dt;
-        if (h.t > 0.35) h.dead = true;
       } else if (h.state === 'out') {
         if (h.kind !== 'collect') h.grip = Math.max(0, h.grip - dt * 3);
         if (moveTo(h, h.ex, h.ey, h.speed * (h.hurt ? 1.5 : 0.9) * dt)) {
@@ -1150,59 +1131,30 @@
     return lx > -500 && lx < 58 && Math.abs(ly) < 30;
   }
 
-  function smashHandOntoBoard(h) {
-    game.smashedHands.push({
-      x: h.dx, y: h.dy, ang: h.dang, seed: h.id, life: 1,
-    });
-    // odcisk jak rozpłaszczony kotlet
-    stain(h.dx, h.dy, 38, 'rgba(180,90,70,0.35)');
-    drawWaffle(stains.g, h.dx, h.dy, h.dang, 54, 'rgba(90,35,25,0.28)');
-    if (h.target && h.kind === 'grandma') h.target.held = false;
-    game.lives--;
-    game.combo = 0;
-    addLabel('JEZUS MARIA!', h.dx, h.dy - 50, { size: 36, bg: '#8e1b1b', fg: '#f3e9d2', life: 1.4 });
-    SFX.say('jezus', 1);
-    if (Math.random() < 0.6) SFX.say('zarty', 0.95, 0.9);
-    game.lastShout = game.clock;
-    game.breathT = Math.min(game.breathT, 0.35);
-    game.shake = 14;
-    if (game.lives <= 0) endGame('Babcia została rozpłaszczona na desce. Obiad odwołany.');
-  }
-
   function hurtHand(h) {
     SFX.thwack(0.7);
     juice(mallet.x, mallet.y, 8);
-    game.shake = Math.max(game.shake, 7);
-    game.hitStop = 0.05;
+    game.shake = Math.max(game.shake, 8);
+    game.hitStop = 0.06;
     game.combo = 0;
+    h.hurt = true;
+    h.state = 'out';
 
-    // Ręka zbierająca gotowy kotlet — nie zabija gry i nie blokuje aktu.
+    // Ręka zbierająca — nie zabiera życia i nie blokuje aktu.
     if (h.kind === 'collect') {
-      h.hurt = true;
-      h.state = 'out';
       if (h.target && h.target.state === 'ready') h.target.collector = false;
       addLabel('AUĆ!', mallet.x, mallet.y - 36, { size: 28, bg: '#8e1b1b', fg: '#f3e9d2', life: 0.9 });
       if (SFX.canTalk()) SFX.say('auc', 0.9);
       return;
     }
 
-    // Babcia: kolejne uderzenia rozpłaszczają rękę jak kotlet.
-    h.hits++;
-    h.thick = Math.max(0.12, 1 - h.hits / HAND_MAX_HITS);
-    h.flatten = 1 - h.thick;
-    h.state = 'squash';
-    h.t = 0;
-    h.squash = 0;
-    if (h.target) {
-      h.target.held = true;
-      h.target.escaping = false;
-    }
-    if (h.hits < HAND_MAX_HITS) {
-      addLabel('AUĆ!', mallet.x, mallet.y - 40, { size: 30, bg: '#efe5cc', fg: '#8e1b1b', life: 0.8 });
-      if (SFX.canTalk()) SFX.say(Math.random() < 0.5 ? 'auc' : 'uwazaj', 0.95);
-      game.breathT = Math.min(game.breathT, 0.5);
-    }
-    // przy ostatnim uderzeniu smashHandOntoBoard odpali się z updateHands
+    if (h.target) h.target.held = false;
+    game.lives--;
+    addLabel('JEZUS MARIA!', mallet.x, mallet.y - 40, { size: 36, bg: '#8e1b1b', fg: '#f3e9d2', life: 1.3 });
+    SFX.say('jezus', 1);
+    game.lastShout = game.clock;
+    game.breathT = Math.min(game.breathT, 0.5);
+    if (game.lives <= 0) endGame('Babcia dostała tłuczkiem po rękach. Obiad odwołany.');
   }
 
 
@@ -1221,7 +1173,7 @@
       { x: target.x + rand(-40, 40), y: H + 80 },
     ][side];
     game.cat = {
-      x: edge.x, y: edge.y, tx: target.x, ty: target.y, target,
+      x: edge.x, y: edge.y, ex: edge.x, ey: edge.y, tx: target.x, ty: target.y, target,
       state: 'in', t: 0, ang: Math.atan2(target.y - edge.y, target.x - edge.x),
       dx: edge.x, dy: edge.y, dang: 0, speed: 260, stealT: 0,
     };
@@ -1281,7 +1233,9 @@
   function catHit(px, py) {
     const cat = game.cat;
     if (!cat || cat.state === 'out' || cat.state === 'hit') return false;
-    return Math.hypot(px - cat.dx, py - cat.dy) < 46;
+    const dx = px - cat.dx, dy = py - cat.dy, ca = Math.cos(-cat.dang), sa = Math.sin(-cat.dang);
+    const lx = (dx * ca - dy * sa) / HAND_S, ly = (dx * sa + dy * ca) / HAND_S;
+    return lx > -520 && lx < 52 && Math.abs(ly) < 28;
   }
 
   function swatCat() {
@@ -1301,48 +1255,106 @@
 
   function drawCat(g, cat) {
     if (!cat) return;
+    const scare = cat.state === 'hit' ? 1 : 0;
+    g.save();
+    // cień długiego ramienia
+    g.translate(cat.dx + 8, cat.dy + 12);
+    g.rotate(cat.dang);
+    g.scale(HAND_S, HAND_S);
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    g.fillRect(-520, -22, 500, 44);
+    ellipse(g, 8, 0, 34, 22);
+    g.fill();
+    g.restore();
+
     g.save();
     g.translate(cat.dx, cat.dy);
     g.rotate(cat.dang);
-    const scare = cat.state === 'hit' ? 1 : 0;
-    g.scale(1 + scare * 0.1, 1 - scare * 0.15);
-    // cień
-    g.fillStyle = 'rgba(0,0,0,0.3)';
-    ellipse(g, 8, 10, 36, 22);
-    g.fill();
-    // przedramię
-    g.fillStyle = '#c4b39a';
-    rr(g, -70, -16, 78, 32, 14);
-    g.fill();
-    g.strokeStyle = '#5a4a38';
-    g.lineWidth = 1.2;
-    g.stroke();
-    // łapa
-    ellipse(g, 18, 0, 28, 24);
-    g.fillStyle = '#d8cbb4';
-    g.fill();
-    g.stroke();
-    // opuszki
-    g.fillStyle = '#e8a0a8';
-    [[0, -10], [12, -6], [16, 4], [10, 12], [-2, 8]].forEach(([x, y], i) => {
-      ellipse(g, 22 + x * 0.7, y * 0.7, i ? 5 : 7, i ? 4.5 : 6);
-      g.fill();
-    });
-    // pazury
-    g.strokeStyle = '#2a2218';
-    g.lineWidth = 1.6;
-    for (let k = -1; k <= 1; k++) {
+    g.scale(HAND_S * (1 + scare * 0.06), HAND_S * (1 - scare * 0.12));
+    if (scare) g.translate(jit(77, 5, 2.5), jit(77, 6, 2.5));
+
+    // długie czarne ramię od krawędzi kadru — jak rękaw babci
+    g.fillStyle = '#0c0c0c';
+    g.fillRect(-520, -20, 500, 40);
+    g.fillStyle = 'rgba(255,255,255,0.06)';
+    g.fillRect(-520, -20, 500, 8);
+    g.fillStyle = 'rgba(0,0,0,0.45)';
+    g.fillRect(-520, 10, 500, 10);
+    g.strokeStyle = '#1a1a1a';
+    g.lineWidth = 1.4;
+    g.strokeRect(-520, -20, 500, 40);
+    // staw / mankiet sierści
+    g.fillStyle = '#161616';
+    g.fillRect(-36, -22, 12, 44);
+    for (let k = 0; k < 5; k++) {
+      g.strokeStyle = 'rgba(40,40,40,0.8)';
       g.beginPath();
-      g.moveTo(34, k * 8);
-      g.lineTo(48 + scare * 6, k * 10);
+      g.moveTo(-34, -18 + k * 9);
+      g.lineTo(-26, -16 + k * 9);
       g.stroke();
     }
-    if (cat.state === 'steal') {
+
+    // czarna łapa
+    const pg = g.createRadialGradient(-2, -4, 3, 6, 0, 28);
+    pg.addColorStop(0, '#2a2a2a');
+    pg.addColorStop(1, '#050505');
+    ellipse(g, 6, 0, 28, 22);
+    g.fillStyle = pg;
+    g.fill();
+    g.strokeStyle = '#000';
+    g.lineWidth = 1.3;
+    g.stroke();
+
+    // palce / pazury
+    const toes = [[-0.45, 26], [-0.15, 32], [0.14, 31], [0.42, 25]];
+    for (let k = 0; k < 4; k++) {
+      const [a, L] = toes[k];
+      g.save();
+      g.translate(16, -12 + k * 8);
+      g.rotate(a * 0.55);
+      rr(g, 0, -4, L, 8, 4);
+      g.fillStyle = '#0a0a0a';
+      g.fill();
+      g.strokeStyle = '#000';
+      g.lineWidth = 1;
+      g.stroke();
+      // pazur
+      g.strokeStyle = '#d8d0c0';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(L - 2, 0);
+      g.lineTo(L + 10 + scare * 4, -1 + (k - 1.5));
+      g.stroke();
+      // opuszek
+      g.fillStyle = '#1c1c1c';
+      ellipse(g, L - 3, 0, 3.2, 2.8);
+      g.fill();
       g.restore();
-      drawPaperLabel(g, 'miau…', cat.dx, cat.dy - 36, 14, 0.05, '#efe5cc', '#1b130e', 88);
-      return;
     }
+    // kciuk
+    g.save();
+    g.translate(0, 14);
+    g.rotate(0.85);
+    rr(g, 0, -3.5, 20, 7, 3.5);
+    g.fillStyle = '#0a0a0a';
+    g.fill();
+    g.strokeStyle = '#000';
+    g.stroke();
     g.restore();
+
+    // różowe opuszki
+    g.fillStyle = '#6a3040';
+    ellipse(g, 4, 2, 6, 5);
+    g.fill();
+    [[14, -10], [18, -2], [16, 8], [8, 12]].forEach(([x, y]) => {
+      ellipse(g, x, y, 3.2, 2.8);
+      g.fill();
+    });
+
+    g.restore();
+    if (cat.state === 'steal') {
+      drawPaperLabel(g, 'miau…', cat.dx, cat.dy - 36, 14, 0.05, '#efe5cc', '#1b130e', 88);
+    }
   }
 
   // ---------------------------------------------------------------- krople soku
@@ -1552,7 +1564,7 @@
 
     for (let i = game.hands.length - 1; i >= 0; i--) {
       const h = game.hands[i];
-      if (h.hurt || h.state === 'out' || h.state === 'smashed') continue;
+      if (h.hurt || h.state === 'out') continue;
       if (handHit(h, px, py)) {
         hurtHand(h);
         snapNow();
@@ -1699,8 +1711,6 @@
     game.blokPulse = Math.max(0, game.blokPulse - dt * 4);
     for (let i = 0; i < 28; i++) game.windows[i] = Math.max(0, game.windows[i] - dt * 1.5);
     updateLabels(dt);
-    for (const sh of game.smashedHands) sh.life -= dt * 0.15;
-    game.smashedHands = game.smashedHands.filter((sh) => sh.life > 0);
     if (game.hitStop > 0) {
       game.hitStop -= dt;
       return;
@@ -2076,25 +2086,10 @@
     g.save();
     g.translate(h.dx, h.dy);
     g.rotate(h.dang);
-    const flat = h.kind === 'grandma' ? (h.flatten || 0) : 0;
-    const squash = h.squash || 0;
-    const sx = HAND_S * (1 + flat * 0.85 + squash * 0.35);
-    const sy = HAND_S * (1 - flat * 0.72 - squash * 0.45);
-    g.scale(sx, Math.max(0.18, sy));
-    if (h.hurt || h.state === 'squash') g.translate(jit(h.id, 5, 3), jit(h.id, 6, 3));
+    g.scale(HAND_S, HAND_S);
+    if (h.hurt) g.translate(jit(h.id, 5, 3), jit(h.id, 6, 3));
 
-    // ręka zbierająca: jasny fartuch zamiast kwiecistego swetra babci
-    if (h.kind === 'collect') {
-      g.fillStyle = '#d8d2c4';
-      g.fillRect(-520, -29, 494, 58);
-      g.fillStyle = 'rgba(0,0,0,0.18)';
-      g.fillRect(-520, 14, 494, 15);
-      g.strokeStyle = '#6a6458';
-      g.lineWidth = 1.2;
-      g.strokeRect(-520, -29, 494, 58);
-      g.fillStyle = '#f4efe4';
-      g.fillRect(-34, -30, 9, 60);
-    } else {
+    // kwiecisty rękaw — ten sam styl dla babci i ręki zbierającej
     g.fillStyle = fabric;
     g.fillRect(-520, -29, 494, 58);
     g.fillStyle = 'rgba(0,0,0,0.28)';
@@ -2110,9 +2105,8 @@
       ellipse(g, -24, -25 + k * 10, 5, 5);
       g.fill();
     }
-    }
 
-    g.fillStyle = flat > 0.35 ? `hsl(350,35%,${55 - flat * 18}%)` : SKIN;
+    g.fillStyle = SKIN;
     g.fillRect(-26, -17, 22, 34);
 
     const fingers = [[-0.42, 30], [-0.14, 37], [0.12, 35], [0.38, 28]];
@@ -2183,32 +2177,11 @@
       g.quadraticCurveTo(0, -10 + k * 7, 16, -11 + k * 9);
       g.stroke();
     }
-    if (h.hurt || flat > 0.2) {
-      g.fillStyle = `rgba(210,30,30,${0.2 + flat * 0.35})`;
+    if (h.hurt) {
+      g.fillStyle = 'rgba(210,30,30,0.3)';
       ellipse(g, 4, 0, 30, 24);
       g.fill();
     }
-    if (flat > 0.15) {
-      for (let k = 0; k < Math.ceil(flat * 4); k++) {
-        drawWaffle(g, -6 + k * 10, -4 + (k % 2) * 8, h.dang * 0.2, 22, 'rgba(80,10,20,0.25)');
-      }
-    }
-    g.restore();
-  }
-
-  function drawSmashedHand(g, sh) {
-    g.save();
-    g.globalAlpha = clamp(sh.life, 0, 1);
-    g.translate(sh.x, sh.y);
-    g.rotate(sh.ang);
-    g.scale(HAND_S * 1.7, HAND_S * 0.22);
-    g.fillStyle = '#c99988';
-    ellipse(g, 0, 0, 46, 30);
-    g.fill();
-    g.strokeStyle = '#5a3626';
-    g.lineWidth = 1.2;
-    g.stroke();
-    drawWaffle(g, 0, 0, 0.2, 50, 'rgba(70,15,20,0.35)');
     g.restore();
   }
 
@@ -2583,7 +2556,6 @@
         drawPaperLabel(g, 'ucieka!', c.dx, c.dy - c.size * c.meanSp - 16, 15, jit(c.id, 77, 0.08), '#efe5cc', '#8e1b1b', c.id);
       }
     }
-    for (const sh of game.smashedHands) drawSmashedHand(g, sh);
     drawParticles(g);
     for (const h of game.hands) {
       if (h.carry) drawCutlet(g, h.carry);
@@ -2688,8 +2660,8 @@
       'Mysz — tłuczek. Klik lub spacja — uderzenie.',
       'Rozbij kotlet na cienko, zanim zejdzie z deski.',
       'Uderzaj w rytm sąsiadów zza ściany — mocniej i za więcej punktów.',
-      'Nie tłucz gotowego kotleta. Rękę babci można rozpłaszczyć — ostrożnie.',
-      'W akcie III kot kradnie kotlety. Wysoki wynik = epilog o żonach Kaczmarskiego.',
+      'Nie tłucz gotowego kotleta. I nie bij babci po rękach.',
+      'W akcie III czarna łapa kota kradnie kotlety. Wysoki wynik = epilog.',
       'M — dźwięk   •   P — pauza',
     ], W / 2, 432, 17, 0.012, '#d8c7a0', '#2a1208', 71);
     if (Math.floor(game.clock * 1.6) % 2 === 0) drawPaperLabel(g, 'kliknij, aby rozpocząć seans', W / 2, 540, 22, -0.02, '#8e1b1b', '#f3e9d2', 81);
