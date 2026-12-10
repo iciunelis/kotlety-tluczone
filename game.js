@@ -367,6 +367,9 @@
       narr1: ['narr_niestrudzeni_polacy'],
       narr2: ['narr_tlucza_kotlety'],
       narrEpi: ['narr_sproboje'],
+      bobiczek: ['bobiczek'],
+      punch: ['punch'],
+      musicEpi: ['kaczmarskiego'],
     },
     loadVoice() {
       if (this.voice.ready) return Promise.resolve();
@@ -496,6 +499,45 @@
         src.start(t);
         this.voice.narrSrc = src;
         this.voice.narrGain = g;
+      };
+      if (this.voice.ready) go();
+      else this.loadVoice().then(go);
+    },
+    punchHit(vol = 1) {
+      this.say('punch', vol);
+    },
+    stopMusic() {
+      if (this.voice.musicGain && this.ok()) {
+        try {
+          const t = this.ctx.currentTime;
+          this.voice.musicGain.gain.cancelScheduledValues(t);
+          this.voice.musicGain.gain.setValueAtTime(Math.max(0.0001, this.voice.musicGain.gain.value), t);
+          this.voice.musicGain.gain.linearRampToValueAtTime(0.0001, t + 0.4);
+        } catch (e) { /* ignore */ }
+      }
+      try { if (this.voice.musicSrc) this.voice.musicSrc.stop(); } catch (e) { /* ignore */ }
+      this.voice.musicSrc = null;
+      this.voice.musicGain = null;
+    },
+    music(kind, vol = 0.55) {
+      if (!this.ok()) return;
+      this.stopMusic();
+      const go = () => {
+        if (!this.ok()) return;
+        const names = this.voiceFiles[kind] || [];
+        const buf = names.map((n) => this.voice.bank[n]).find(Boolean);
+        if (!buf) { console.warn('brak muzyki', kind); return; }
+        const t = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(vol, t + 0.6);
+        src.connect(g).connect(this.out);
+        src.start(t);
+        this.voice.musicSrc = src;
+        this.voice.musicGain = g;
       };
       if (this.voice.ready) go();
       else this.loadVoice().then(go);
@@ -808,7 +850,7 @@
     shake: 0, hitStop: 0, pending: null, reason: '', bonus: 0,
     windows: new Float32Array(28), blokPulse: 0, lastSec: 0,
     breathT: 1.5, breathIn: false, sighT: 0, lastShout: -10,
-    catT: 4, cat: null, catLives: 7, catDead: false, sadT: 0, epiWives: [], epiHits: 0,
+    catT: 4, cat: null, catLives: 9, catDead: false, sadT: 0, epiWives: [], epiHits: 0,
     hiscore: loadHi(), newRecord: false,
     weaveX: 0, weaveY: 0, flicker: 0.05,
   };
@@ -1504,6 +1546,7 @@
   // ---------------------------------------------------------------- przebieg
 
   function goTitle() {
+    SFX.stopMusic();
     setState('title');
     game.cutlets = [
       makeCutlet(330, 300, { state: 'alive' }),
@@ -1521,7 +1564,7 @@
     game.combo = 0;
     game.bestCombo = 0;
     game.newRecord = false;
-    game.catLives = 7;
+    game.catLives = 9;
     game.catDead = false;
     game.cat = null;
     stains.g.clearRect(0, 0, W, H);
@@ -1581,6 +1624,7 @@
   }
 
   function showVictoryPlate() {
+    SFX.stopMusic();
     setState('victory');
     const c = makeCutlet(425, 340, { state: 'alive', breaded: true, size: 44, heading: -0.35 });
     c.sp.fill(1.75);
@@ -1611,6 +1655,7 @@
     addLabel('EPILOG', W / 2, 120, { size: 40, bg: '#151010', fg: '#efe6cf', life: 2.2 });
     SFX.init();
     SFX.narrate('narrEpi', 1);
+    SFX.music('musicEpi', 0.5);
   }
 
   function actComplete() {
@@ -1789,8 +1834,7 @@
       if (game.sadT <= 0) {
         game.sadT = 0;
         addLabel('BABCIA JEST SMUTNA', W / 2, 160, { size: 32, bg: '#8e1b1b', fg: '#f3e9d2', life: 2.2, vy: -8 });
-        SFX.say('nie', 0.9);
-        SFX.say('zarty', 0.85, 0.75);
+        SFX.say('bobiczek', 1);
         game.breathT = 0.2;
       }
     }
@@ -1920,8 +1964,8 @@
       c.flinch = 1;
       c.mouth = 1;
       juice(px, py, 10);
-      SFX.thwack(1);
-      game.shake = 6;
+      SFX.punchHit(1);
+      game.shake = 7;
       game.epiHits++;
       game.score += 15;
       addLabel(c.wife, px, py - 50, { size: 18, bg: '#8e1b1b', fg: '#f3e9d2', life: 0.7 });
@@ -2304,8 +2348,75 @@
     g.restore();
   }
 
+  function drawFist(g) {
+    if (!mallet.visible) return;
+    const L = mallet.lift, x = mallet.x, y = mallet.y;
+    g.save();
+    g.fillStyle = `rgba(10,4,0,${0.25 + (1 - L) * 0.2})`;
+    ellipse(g, x + L * 10, y + L * 14, 28 + L * 8, 18 + L * 5, mallet.ang);
+    g.fill();
+    g.restore();
+    g.save();
+    g.translate(x + jit(0, 1, 0.5), y - L * 28 + jit(0, 2, 0.5));
+    g.rotate(mallet.ang - 0.35 + L * 0.15);
+    const s = 1.05 + L * 0.12;
+    g.scale(s, s);
+    // przedramię
+    const arm = g.createLinearGradient(-14, 0, 14, 0);
+    arm.addColorStop(0, '#c99a7a');
+    arm.addColorStop(0.5, '#e4c0a2');
+    arm.addColorStop(1, '#a87a5a');
+    rr(g, -16, 18, 32, 90, 12);
+    g.fillStyle = arm;
+    g.fill();
+    g.strokeStyle = '#5a3626';
+    g.lineWidth = 1.3;
+    g.stroke();
+    // pięść
+    const fist = g.createRadialGradient(-6, -8, 4, 0, 0, 34);
+    fist.addColorStop(0, '#f0d2b8');
+    fist.addColorStop(1, '#c99a7a');
+    rr(g, -30, -34, 60, 52, 16);
+    g.fillStyle = fist;
+    g.fill();
+    g.stroke();
+    // kłykcie
+    for (let k = 0; k < 4; k++) {
+      const cx = -18 + k * 12;
+      ellipse(g, cx, -28, 7, 6);
+      g.fillStyle = '#e8c4a8';
+      g.fill();
+      g.strokeStyle = '#5a3626';
+      g.lineWidth = 1;
+      g.stroke();
+      // zmarszczki
+      g.beginPath();
+      g.moveTo(cx - 4, -20);
+      g.quadraticCurveTo(cx, -16, cx + 4, -20);
+      g.strokeStyle = 'rgba(90,50,35,0.45)';
+      g.stroke();
+    }
+    // kciuk
+    g.save();
+    g.translate(-28, 0);
+    g.rotate(-0.7);
+    rr(g, 0, -8, 22, 16, 7);
+    g.fillStyle = '#e4c0a2';
+    g.fill();
+    g.strokeStyle = '#5a3626';
+    g.stroke();
+    g.restore();
+    // mankiet
+    g.fillStyle = '#1a1a1a';
+    g.fillRect(-18, 20, 36, 14);
+    g.fillStyle = '#efe8d6';
+    g.fillRect(-18, 20, 36, 3);
+    g.restore();
+  }
+
   function drawMallet(g) {
     if (!mallet.visible) return;
+    if (game.state === 'epilogue') { drawFist(g); return; }
     const L = mallet.lift, x = mallet.x, y = mallet.y;
     g.save();
     g.fillStyle = `rgba(10,4,0,${0.22 + (1 - L) * 0.18})`;
@@ -2658,7 +2769,7 @@
     drawBlok(g, 862, 10);
     if (A.cat) {
       if (game.catDead) drawPaperLabel(g, 'kotek †', 862, 130, 14, 0.05, '#151010', '#efe6cf', 44);
-      else drawPaperLabel(g, `kot ♥ ${game.catLives}/7`, 862, 130, 14, 0.05, '#efe5cc', '#1b130e', 44);
+      else drawPaperLabel(g, `kot ♥ ${game.catLives}/9`, 862, 130, 14, 0.05, '#efe5cc', '#1b130e', 44);
     }
   }
 
