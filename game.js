@@ -1540,6 +1540,8 @@
     game.lastSec = Math.ceil(A.time);
     game.beatAcc = 0;
     game.grandmaT = A.grandma ? rand(...A.grandma) : Infinity;
+    game.catT = A.cat ? rand(1.2, 2.4) : Infinity;
+    game.cat = null;
     game.breathT = 1.5;
     game.breathIn = false;
     game.sighT = 0;
