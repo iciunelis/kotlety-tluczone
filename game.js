@@ -15,9 +15,9 @@
   const SM_STEP = 1 / 12;
   const HISCORE_KEY = 'kotlety-tluczone-rekord';
   const EPILOGUE_SCORE = 2400;
-  const GRANDMA_HIT_PENALTY = 120;
+  const GRANDMA_HIT_PENALTY = 250;
   const CAT_KILL_PENALTY = 500;
-  const EPI_MERCY_TIME = 21;
+  const EPI_MERCY_TIME = 10;
 
   const ACTS = [
     {
@@ -32,14 +32,14 @@
       hint: 'Za ścianą tłuką sąsiedzi. Uderzaj w ich rytm. Babcia przytrzyma mięso — nie bij jej po rękach.',
       tip: 'babcia przytrzymuje uciekinierów — omijaj jej ręce',
       timeout: 'Wybiło wpół do dwunastej.',
-      quota: 6, time: 80, speed: 26, bpm: 100, conc: 3, esc: [7, 12], grandma: [7, 12], cat: false, hours: [10, 11.5], thud: 0.4,
+      quota: 6, time: 80, speed: 40, bpm: 100, conc: 3, esc: [4, 7], grandma: [7, 12], cat: false, hours: [10, 11.5], thud: 0.4,
     },
     {
       roman: 'III', line: 'Tłuczą kotlety',
       hint: 'Tłucze cały blok. Obiad o trzynastej.',
       tip: 'łapa kota kradnie kotlety — bij ją tłuczkiem!',
       timeout: 'Wybiła trzynasta.',
-      quota: 8, time: 85, speed: 36, bpm: 120, conc: 4, esc: [5.5, 10], grandma: [5, 9], cat: true, hours: [11.5, 13], thud: 0.5,
+      quota: 8, time: 85, speed: 52, bpm: 120, conc: 4, esc: [3, 5.5], grandma: [5, 9], cat: true, hours: [11.5, 13], thud: 0.5,
     },
   ];
 
@@ -1079,8 +1079,8 @@
           const dl = c.x - B.x, dr = B.x + B.w - c.x, dtp = c.y - B.y, db = B.y + B.h - c.y;
           const m = Math.min(dl, dr, dtp, db);
           const dir = m === dl ? Math.PI : m === dr ? 0 : m === dtp ? -Math.PI / 2 : Math.PI / 2;
-          steer += angDiff(c.heading, dir) * 4;
-          mul += 0.5;
+          steer += angDiff(c.heading, dir) * (game.act >= 1 ? 5.5 : 4);
+          mul += game.act >= 1 ? 1.85 : 0.5;
         } else {
           const m = 85;
           let cx = 0, cy = 0;
@@ -1979,15 +1979,14 @@
     }
     updateParticles(dt);
 
-    // ukryty timer łagodności: 21 s bez żadnego uderzenia
+    // ukryty timer łagodności: bez uderzeń → ciućma
     if (!game.epiMercy) {
       game.epiIdleT += dt;
       if (game.epiIdleT >= EPI_MERCY_TIME) {
         game.epiMercy = true;
         game.epiMercyShown = true;
         SFX.say('ciucma', 1);
-        addLabel('Bądźmy łagodni', W / 2, H - 70, { size: 28, bg: '#151010', fg: '#efe6cf', life: 4, vy: -6 });
-        if (!game.pendingEpi) game.pendingEpi = 3.2;
+        if (!game.pendingEpi) game.pendingEpi = 2.4;
       }
     }
 
@@ -2039,7 +2038,7 @@
     drawPaperLabel(g, 'Kotletami tłucze się żony Jacka Kaczmarskiego', W / 2, 108, 20, -0.02, '#efe5cc', '#1b130e', 66);
     drawPaperLabel(g, 'Joanna  •  Zuzanna — rozbij na cienko', W / 2, 148, 16, 0.03, '#151010', '#efe6cf', 67);
     if (game.epiMercyShown) {
-      drawPaperLabel(g, 'Bądźmy łagodni', W / 2, 560, 28, -0.015, '#151010', '#efe6cf', 68);
+      drawMercyFooter(g);
     } else if (game.epiWives.every((c) => c.thick <= READY)) {
       drawPaperLabel(g, 'Mury runą, kotlety też…', W / 2, 560, 22, -0.02, '#8e1b1b', '#f3e9d2', 68);
     } else {
