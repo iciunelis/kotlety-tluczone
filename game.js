@@ -854,7 +854,7 @@
     windows: new Float32Array(28), blokPulse: 0, lastSec: 0,
     breathT: 1.5, breathIn: false, sighT: 0, lastShout: -10,
     catT: 4, cat: null, catLives: 9, catDead: false, sadT: 0, epiWives: [], epiHits: 0,
-    grandmaHits: 0, actGrandmaHits: 0, actCatPenalty: 0, actStartScore: 0,
+    grandmaHits: 0, actGrandmaHits: 0, actCatPenalty: 0, actFled: 0, actStolen: 0, actStartScore: 0,
     actSummary: null, epiIdleT: 0, epiMercy: false, epiMercyShown: false,
     hiscore: loadHi(), newRecord: false,
     weaveX: 0, weaveY: 0, flicker: 0.05,
@@ -1002,6 +1002,7 @@
     c.state = 'fled';
     game.lives--;
     game.combo = 0;
+    game.actFled++;
     addLabel('UCIEKŁ!', clamp(c.x, 140, W - 140), clamp(c.y, 160, H - 60), { size: 34, bg: '#151010', fg: '#efe6cf', life: 1.4 });
     SFX.fled();
     SFX.growl();
@@ -1349,6 +1350,7 @@
           c.state = 'fled';
           c.heading = cat.ang + Math.PI;
           game.combo = 0;
+          game.actStolen++;
           addLabel('KOT UKRADŁ!', clamp(cat.x, 140, W - 140), clamp(cat.y, 160, H - 60), { size: 28, bg: '#151010', fg: '#efe6cf', life: 1.2 });
           SFX.fled();
           if (SFX.canTalk()) SFX.say('ciucma', 0.9);
@@ -1582,6 +1584,8 @@
     game.grandmaHits = 0;
     game.actGrandmaHits = 0;
     game.actCatPenalty = 0;
+    game.actFled = 0;
+    game.actStolen = 0;
     game.actSummary = null;
     game.epiMercy = false;
     game.epiMercyShown = false;
@@ -1610,6 +1614,8 @@
     game.pending = null;
     game.actGrandmaHits = 0;
     game.actCatPenalty = 0;
+    game.actFled = 0;
+    game.actStolen = 0;
     game.actStartScore = game.score;
     game.actSummary = null;
     setState('intertitle');
@@ -1695,6 +1701,8 @@
       cutlets: game.finished,
       quota: A.quota,
       bonus: game.bonus,
+      fled: game.actFled,
+      stolen: game.actStolen,
       grandmaHits: game.actGrandmaHits,
       grandmaPen,
       catPenalty: game.actCatPenalty,
@@ -3073,7 +3081,7 @@
   }
 
   function drawActEnd(g) {
-    const S = game.actSummary || { roman: ACTS[game.act].roman, line: ACTS[game.act].line, cutlets: game.finished, quota: ACTS[game.act].quota, bonus: game.bonus, grandmaHits: 0, grandmaPen: 0, catPenalty: 0, gained: 0, total: game.score };
+    const S = game.actSummary || { roman: ACTS[game.act].roman, line: ACTS[game.act].line, cutlets: game.finished, quota: ACTS[game.act].quota, bonus: game.bonus, fled: 0, stolen: 0, grandmaHits: 0, grandmaPen: 0, catPenalty: 0, gained: 0, total: game.score };
     g.fillStyle = 'rgba(8,5,2,0.55)';
     g.fillRect(-10, -10, W + 20, H + 20);
     drawPaperLabel(g, `PODSUMOWANIE AKTU ${S.roman}`, W / 2, 120, 34, -0.03, '#151010', '#efe6cf', 31);
@@ -3082,12 +3090,16 @@
       [`kotlety`, `${S.cutlets} / ${S.quota}`],
       [`premia za czas`, `+${S.bonus}`],
     ];
+    if (S.fled) rows.push(['uciekło', `${S.fled}`]);
+    if (S.stolen) rows.push(['kot ukradł', `${S.stolen}`]);
     if (S.grandmaHits) rows.push([`uderzenia w babcię ×${S.grandmaHits}`, `−${S.grandmaPen}`]);
     if (S.catPenalty) rows.push(['zabity kotek', `−${S.catPenalty}`]);
     rows.push(['wynik aktu', `${S.gained >= 0 ? '+' : ''}${S.gained}`]);
     rows.push(['punkty łącznie', `${S.total}`]);
+    const gap = rows.length > 6 ? 36 : 44;
+    const startY = rows.length > 6 ? 214 : 230;
     rows.forEach(([k, v], i) => {
-      const y = 230 + i * 44;
+      const y = startY + i * gap;
       drawPaperLabel(g, k, W / 2 - 150, y, 18, -0.02 + i * 0.005, '#d8c7a0', '#2a1208', 40 + i);
       drawPaperLabel(g, v, W / 2 + 160, y, 20, 0.02 - i * 0.004, '#efe5cc', '#1b130e', 50 + i);
     });
