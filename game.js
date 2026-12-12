@@ -15,6 +15,9 @@
   const SM_STEP = 1 / 12;
   const HISCORE_KEY = 'kotlety-tluczone-rekord';
   const EPILOGUE_SCORE = 2400;
+  const GRANDMA_HIT_PENALTY = 120;
+  const CAT_KILL_PENALTY = 500;
+  const EPI_MERCY_TIME = 21;
 
   const ACTS = [
     {
@@ -851,6 +854,8 @@
     windows: new Float32Array(28), blokPulse: 0, lastSec: 0,
     breathT: 1.5, breathIn: false, sighT: 0, lastShout: -10,
     catT: 4, cat: null, catLives: 9, catDead: false, sadT: 0, epiWives: [], epiHits: 0,
+    grandmaHits: 0, actGrandmaHits: 0, actCatPenalty: 0, actStartScore: 0,
+    actSummary: null, epiIdleT: 0, epiMercy: false, epiMercyShown: false,
     hiscore: loadHi(), newRecord: false,
     weaveX: 0, weaveY: 0, flicker: 0.05,
   };
@@ -1282,7 +1287,11 @@
 
     if (h.target) h.target.held = false;
     game.lives--;
+    game.grandmaHits++;
+    game.actGrandmaHits++;
+    game.score = Math.max(0, game.score - GRANDMA_HIT_PENALTY);
     addLabel('JEZUS MARIA!', mallet.x, mallet.y - 40, { size: 36, bg: '#8e1b1b', fg: '#f3e9d2', life: 1.3 });
+    addLabel(`−${GRANDMA_HIT_PENALTY}`, mallet.x, mallet.y - 78, { size: 22, bg: '#efe5cc', fg: '#8e1b1b', life: 1.1 });
     SFX.say('jezus', 1);
     game.lastShout = game.clock;
     game.breathT = Math.min(game.breathT, 0.5);
@@ -1392,7 +1401,10 @@
       cat.state = 'dying';
       cat.t = 0;
       game.sadT = 0.4;
+      game.score = Math.max(0, game.score - CAT_KILL_PENALTY);
+      game.actCatPenalty = CAT_KILL_PENALTY;
       addLabel('KOTEK…', cat.dx, cat.dy - 44, { size: 28, bg: '#151010', fg: '#efe6cf', life: 1.4 });
+      addLabel(`−${CAT_KILL_PENALTY}`, cat.dx, cat.dy - 80, { size: 28, bg: '#8e1b1b', fg: '#f3e9d2', life: 1.6 });
       game.breathT = Math.min(game.breathT, 0.3);
       return;
     }
@@ -1567,6 +1579,12 @@
     game.catLives = 9;
     game.catDead = false;
     game.cat = null;
+    game.grandmaHits = 0;
+    game.actGrandmaHits = 0;
+    game.actCatPenalty = 0;
+    game.actSummary = null;
+    game.epiMercy = false;
+    game.epiMercyShown = false;
     stains.g.clearRect(0, 0, W, H);
     startAct(0);
   }
@@ -1590,6 +1608,10 @@
     game.sighT = 0;
     game.spawnT = 0.4;
     game.pending = null;
+    game.actGrandmaHits = 0;
+    game.actCatPenalty = 0;
+    game.actStartScore = game.score;
+    game.actSummary = null;
     setState('intertitle');
     SFX.init();
     SFX.narrate('narr' + i, 1);
@@ -1639,6 +1661,10 @@
   function startEpilogue() {
     setState('epilogue');
     game.epiHits = 0;
+    game.epiIdleT = 0;
+    game.epiMercy = false;
+    game.epiMercyShown = false;
+    game.pendingEpi = 0;
     game.cat = null;
     game.hands = [];
     const names = ['JOANNA', 'ZUZANNA'];
@@ -1659,8 +1685,22 @@
   }
 
   function actComplete() {
+    const A = ACTS[game.act];
     game.bonus = Math.ceil(game.timeLeft) * 5;
     game.score += game.bonus;
+    const grandmaPen = game.actGrandmaHits * GRANDMA_HIT_PENALTY;
+    game.actSummary = {
+      roman: A.roman,
+      line: A.line,
+      cutlets: game.finished,
+      quota: A.quota,
+      bonus: game.bonus,
+      grandmaHits: game.actGrandmaHits,
+      grandmaPen,
+      catPenalty: game.actCatPenalty,
+      gained: game.score - game.actStartScore,
+      total: game.score,
+    };
     setState('actEnd');
     SFX.bell(262, 0, 0.3);
     SFX.bell(330, 0.35, 0.3);
@@ -1892,7 +1932,7 @@
         updateCutlets(dt, ACTS[game.act], false);
         updateHands(dt);
         updateParticles(dt);
-        if (game.stateT > 2.8) nextAct();
+        if (game.stateT > 5.8) nextAct();
         break;
       case 'gameover': {
         const c = game.cutlets[0];
@@ -1938,8 +1978,20 @@
       snapCutlet(c);
     }
     updateParticles(dt);
-    if (game.epiWives.every((c) => c.thick <= READY) && game.stateT > 1) {
-      // po rozpłaszczeniu żon — wróć do talerza zwycięstwa
+
+    // ukryty timer łagodności: 21 s bez żadnego uderzenia
+    if (!game.epiMercy) {
+      game.epiIdleT += dt;
+      if (game.epiIdleT >= EPI_MERCY_TIME) {
+        game.epiMercy = true;
+        game.epiMercyShown = true;
+        SFX.say('ciucma', 1);
+        addLabel('Bądźmy łagodni', W / 2, H - 70, { size: 28, bg: '#151010', fg: '#efe6cf', life: 4, vy: -6 });
+        if (!game.pendingEpi) game.pendingEpi = 3.2;
+      }
+    }
+
+    if (!game.epiMercy && game.epiWives.every((c) => c.thick <= READY) && game.stateT > 1) {
       if (!game.pendingEpi) game.pendingEpi = 1.6;
     }
     if (game.pendingEpi) {
@@ -1955,6 +2007,8 @@
     if (mallet.cool > 0) return;
     mallet.cool = 0.09;
     mallet.lift = 0;
+    // każde uderzenie zeruje ukryty timer łagodności
+    if (!game.epiMercy) game.epiIdleT = 0;
     const px = mallet.x, py = mallet.y;
     for (const c of game.epiWives) {
       if (c.thick <= READY) continue;
@@ -1984,7 +2038,9 @@
     drawRansom(g, 'EPILOG', W / 2, 56, 44, 11);
     drawPaperLabel(g, 'Kotletami tłucze się żony Jacka Kaczmarskiego', W / 2, 108, 20, -0.02, '#efe5cc', '#1b130e', 66);
     drawPaperLabel(g, 'Joanna  •  Zuzanna — rozbij na cienko', W / 2, 148, 16, 0.03, '#151010', '#efe6cf', 67);
-    if (game.epiWives.every((c) => c.thick <= READY)) {
+    if (game.epiMercyShown) {
+      drawPaperLabel(g, 'Bądźmy łagodni', W / 2, 560, 28, -0.015, '#151010', '#efe6cf', 68);
+    } else if (game.epiWives.every((c) => c.thick <= READY)) {
       drawPaperLabel(g, 'Mury runą, kotlety też…', W / 2, 560, 22, -0.02, '#8e1b1b', '#f3e9d2', 68);
     } else {
       drawPaperLabel(g, 'bardzo dobry wynik zasłużył na bis', W / 2, 575, 15, 0.02, '#efe5cc', '#1b130e', 69);
@@ -3000,9 +3056,27 @@
   }
 
   function drawActEnd(g) {
-    const A = ACTS[game.act];
-    drawPaperLabel(g, `KONIEC AKTU ${A.roman}`, W / 2, 300, 46, -0.04, '#151010', '#efe6cf', 31);
-    drawPaperLabel(g, `premia za czas +${game.bonus}`, W / 2, 366, 22, 0.03, '#efe5cc', '#1b130e', 32);
+    const S = game.actSummary || { roman: ACTS[game.act].roman, line: ACTS[game.act].line, cutlets: game.finished, quota: ACTS[game.act].quota, bonus: game.bonus, grandmaHits: 0, grandmaPen: 0, catPenalty: 0, gained: 0, total: game.score };
+    g.fillStyle = 'rgba(8,5,2,0.55)';
+    g.fillRect(-10, -10, W + 20, H + 20);
+    drawPaperLabel(g, `PODSUMOWANIE AKTU ${S.roman}`, W / 2, 120, 34, -0.03, '#151010', '#efe6cf', 31);
+    drawPaperLabel(g, S.line, W / 2, 168, 20, 0.02, '#efe5cc', '#1b130e', 32);
+    const rows = [
+      [`kotlety`, `${S.cutlets} / ${S.quota}`],
+      [`premia za czas`, `+${S.bonus}`],
+    ];
+    if (S.grandmaHits) rows.push([`uderzenia w babcię ×${S.grandmaHits}`, `−${S.grandmaPen}`]);
+    if (S.catPenalty) rows.push(['zabity kotek', `−${S.catPenalty}`]);
+    rows.push(['wynik aktu', `${S.gained >= 0 ? '+' : ''}${S.gained}`]);
+    rows.push(['punkty łącznie', `${S.total}`]);
+    rows.forEach(([k, v], i) => {
+      const y = 230 + i * 44;
+      drawPaperLabel(g, k, W / 2 - 150, y, 18, -0.02 + i * 0.005, '#d8c7a0', '#2a1208', 40 + i);
+      drawPaperLabel(g, v, W / 2 + 160, y, 20, 0.02 - i * 0.004, '#efe5cc', '#1b130e', 50 + i);
+    });
+    if (game.stateT > 0.9) {
+      drawPaperLabel(g, 'kliknij, aby iść dalej', W / 2, 560, 18, -0.02, '#8e1b1b', '#f3e9d2', 60);
+    }
   }
 
   function drawPause(g) {
@@ -3146,6 +3220,9 @@
         break;
       case 'play':
         strike();
+        break;
+      case 'actEnd':
+        if (game.stateT > 0.9) nextAct();
         break;
       case 'epilogue':
         strikeEpilogue();
