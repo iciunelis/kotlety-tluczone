@@ -2006,13 +2006,13 @@
     if (mallet.cool > 0) return;
     mallet.cool = 0.09;
     mallet.lift = 0;
-    // każde uderzenie zeruje ukryty timer łagodności
-    if (!game.epiMercy) game.epiIdleT = 0;
     const px = mallet.x, py = mallet.y;
     for (const c of game.epiWives) {
       if (c.thick <= READY) continue;
       const hit = hitCutlet(c, px, py);
       if (!hit) continue;
+      // timer łagodności zeruje tylko trafienie w kotlet
+      if (!game.epiMercy) game.epiIdleT = 0;
       applyPound(c, hit, 1.3);
       c.flinch = 1;
       c.mouth = 1;
