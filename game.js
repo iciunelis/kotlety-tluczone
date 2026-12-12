@@ -2600,6 +2600,27 @@
     g.restore();
   }
 
+  // stabilny napis epilogu — bez stop-motion jitteru raggedRect
+  function drawMercyFooter(g) {
+    const text = 'Bądźmy łagodni';
+    g.save();
+    g.font = `700 28px ${FONT}`;
+    const w = g.measureText(text).width + 36, h = 40;
+    const x = W / 2, y = 560;
+    g.fillStyle = 'rgba(0,0,0,0.4)';
+    g.fillRect(x - w / 2 + 3, y - h / 2 + 4, w, h);
+    g.fillStyle = '#151010';
+    g.fillRect(x - w / 2, y - h / 2, w, h);
+    g.strokeStyle = 'rgba(239,230,207,0.35)';
+    g.lineWidth = 1;
+    g.strokeRect(x - w / 2 + 0.5, y - h / 2 + 0.5, w - 1, h - 1);
+    g.fillStyle = '#efe6cf';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, x, y + 1);
+    g.restore();
+  }
+
   function drawPaperBlock(g, lines, x, y, size, rot, bg, fg, seed) {
     g.save();
     g.font = `600 ${size}px ${FONT}`;
