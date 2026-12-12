@@ -2969,9 +2969,6 @@
     drawPaperBlock(g, [
       'Mysz — tłuczek. Klik lub spacja — uderzenie.',
       'Rozbij kotlet na cienko, zanim zejdzie z deski.',
-      'Uderzaj w rytm sąsiadów zza ściany — mocniej i za więcej punktów.',
-      'Nie tłucz gotowego kotleta. I nie bij babci po rękach.',
-      'W akcie III czarna łapa kota kradnie kotlety. Wysoki wynik = epilog.',
       'M — dźwięk   •   P — pauza',
     ], W / 2, 432, 17, 0.012, '#d8c7a0', '#2a1208', 71);
     if (Math.floor(game.clock * 1.6) % 2 === 0) drawPaperLabel(g, 'kliknij, aby rozpocząć seans', W / 2, 540, 22, -0.02, '#8e1b1b', '#f3e9d2', 81);
