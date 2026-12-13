@@ -855,6 +855,7 @@
     breathT: 1.5, breathIn: false, sighT: 0, lastShout: -10,
     catT: 4, cat: null, catLives: 9, catDead: false, sadT: 0, epiWives: [], epiHits: 0,
     grandmaHits: 0, actGrandmaHits: 0, actCatPenalty: 0, actFled: 0, actStolen: 0, actStartScore: 0,
+    totalFled: 0, totalStolen: 0, totalCatPenalty: 0, shareHide: false, shareMsg: '', shareMsgT: 0,
     actSummary: null, epiIdleT: 0, epiMercy: false, epiMercyShown: false,
     hiscore: loadHi(), newRecord: false,
     weaveX: 0, weaveY: 0, flicker: 0.05,
@@ -1586,6 +1587,12 @@
     game.actCatPenalty = 0;
     game.actFled = 0;
     game.actStolen = 0;
+    game.totalFled = 0;
+    game.totalStolen = 0;
+    game.totalCatPenalty = 0;
+    game.shareHide = false;
+    game.shareMsg = '';
+    game.shareMsgT = 0;
     game.actSummary = null;
     game.epiMercy = false;
     game.epiMercyShown = false;
@@ -1691,27 +1698,14 @@
   }
 
   function actComplete() {
-    const A = ACTS[game.act];
     game.bonus = Math.ceil(game.timeLeft) * 5;
     game.score += game.bonus;
-    const grandmaPen = game.actGrandmaHits * GRANDMA_HIT_PENALTY;
-    game.actSummary = {
-      roman: A.roman,
-      line: A.line,
-      cutlets: game.finished,
-      quota: A.quota,
-      bonus: game.bonus,
-      fled: game.actFled,
-      stolen: game.actStolen,
-      grandmaHits: game.actGrandmaHits,
-      grandmaPen,
-      catPenalty: game.actCatPenalty,
-      gained: game.score - game.actStartScore,
-      total: game.score,
-    };
-    setState('actEnd');
-    SFX.bell(262, 0, 0.3);
-    SFX.bell(330, 0.35, 0.3);
+    game.totalFled += game.actFled;
+    game.totalStolen += game.actStolen;
+    game.totalCatPenalty += game.actCatPenalty;
+    SFX.bell(262, 0, 0.22);
+    SFX.bell(330, 0.28, 0.22);
+    nextAct();
   }
 
   function nextAct() {
@@ -1936,11 +1930,8 @@
       case 'play':
         updatePlay(dt);
         break;
-      case 'actEnd':
-        updateCutlets(dt, ACTS[game.act], false);
-        updateHands(dt);
-        updateParticles(dt);
-        if (game.stateT > 5.8) nextAct();
+      case 'mess':
+        if (game.shareMsgT > 0) game.shareMsgT = Math.max(0, game.shareMsgT - dt);
         break;
       case 'gameover': {
         const c = game.cutlets[0];
@@ -3046,6 +3037,116 @@
     g.restore();
   }
 
+  function hitPaperBtn(x, y, cx, cy, w, h) {
+    return Math.abs(x - cx) <= w / 2 && Math.abs(y - cy) <= h / 2;
+  }
+
+  function drawFlour(g, x, y, r, seed) {
+    g.save();
+    for (let i = 0; i < 18; i++) {
+      const a = hash(seed, i, 1) * TAU, d = hash(seed, i, 2) * r;
+      const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d * 0.72;
+      g.globalAlpha = 0.18 + hash(seed, i, 3) * 0.35;
+      g.fillStyle = hash(seed, i, 4) < 0.35 ? '#f7f1e2' : '#efe6cf';
+      ellipse(g, px, py, 2 + hash(seed, i, 5) * 5, 1.4 + hash(seed, i, 6) * 3.5, a);
+      g.fill();
+    }
+    g.restore();
+  }
+
+  function drawEggshell(g, x, y, rot, seed) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(rot);
+    g.fillStyle = 'rgba(0,0,0,0.2)';
+    ellipse(g, 2, 3, 14, 10);
+    g.fill();
+    g.fillStyle = '#f4ead2';
+    g.beginPath();
+    g.moveTo(-16, 2);
+    g.quadraticCurveTo(-6, -12, 4, -8);
+    g.quadraticCurveTo(10, -2, 8, 6);
+    g.quadraticCurveTo(0, 10, -14, 6);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = 'rgba(120,90,50,0.45)';
+    g.lineWidth = 1;
+    g.stroke();
+    g.fillStyle = '#fff8ea';
+    g.beginPath();
+    g.moveTo(-2, -2);
+    g.quadraticCurveTo(6, -10, 12, -1);
+    g.quadraticCurveTo(8, 6, 0, 4);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    // jagged rim
+    g.strokeStyle = 'rgba(90,60,30,0.55)';
+    g.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const t = i / 4;
+      const px = lerp(-12, 10, t), py = -6 + Math.sin(t * 9 + seed) * 2.2;
+      if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    g.stroke();
+    g.restore();
+  }
+
+  function drawMeatScrap(g, x, y, s, rot, seed) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(rot);
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    ellipse(g, 2, 3, s * 1.1, s * 0.75);
+    g.fill();
+    g.fillStyle = `hsl(${350 + hash(seed, 1, 1) * 8},${45 + hash(seed, 1, 2) * 12}%,${48 + hash(seed, 1, 3) * 10}%)`;
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU;
+      const rr = s * (0.7 + 0.35 * hash(seed, i, 2));
+      const px = Math.cos(a) * rr, py = Math.sin(a) * rr * 0.7;
+      if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    g.closePath();
+    g.fill();
+    g.strokeStyle = 'rgba(70,20,20,0.45)';
+    g.lineWidth = 1;
+    g.stroke();
+    g.restore();
+  }
+
+  function drawDeadCatPaw(g, x, y) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(-0.55);
+    g.globalAlpha = 0.95;
+    // limp arm
+    g.strokeStyle = '#0c0a0a';
+    g.lineWidth = 18;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(-90, -10);
+    g.quadraticCurveTo(-40, 18, 8, 8);
+    g.stroke();
+    g.fillStyle = '#0c0a0a';
+    ellipse(g, 18, 10, 28, 22, 0.2);
+    g.fill();
+    // pads
+    g.fillStyle = '#2a1814';
+    ellipse(g, 10, 14, 7, 5.5);
+    g.fill();
+    for (let i = 0; i < 4; i++) {
+      const a = -0.55 + i * 0.38;
+      ellipse(g, 18 + Math.cos(a) * 18, 4 + Math.sin(a) * 14, 5.5, 4.2, a);
+      g.fill();
+    }
+    // dried blood hint
+    g.fillStyle = 'rgba(110,20,20,0.35)';
+    ellipse(g, -20, 16, 16, 5, 0.2);
+    g.fill();
+    g.restore();
+  }
+
   function drawVictory(g) {
     g.drawImage(bg.c, 0, 0, W, H);
     g.drawImage(stains.c, 0, 0, W, H);
@@ -3074,37 +3175,92 @@
     }
     for (const c of game.cutlets) drawCutlet(g, c);
     drawRansom(g, 'SMACZNEGO!', W / 2, 64, 52, 9);
-    drawPaperLabel(g, `punkty: ${game.score}   •   rekord: ${game.hiscore}   •   seria w rytm: ${game.bestCombo}`, W / 2, 124, 18, -0.015, '#efe5cc', '#1b130e', 61);
-    if (game.newRecord) drawPaperLabel(g, 'NOWY REKORD!', 790, 170, 20, 0.12, '#8e1b1b', '#f3e9d2', 62);
-    drawPaperLabel(g, 'Obiad o trzynastej. Niedziela uratowana.', W / 2, 545, 18, 0.01, '#151010', '#efe6cf', 63);
-    if (game.stateT > 1.5 && Math.floor(game.clock * 1.6) % 2 === 0) drawPaperLabel(g, 'kliknij, aby tłuc od nowa', W / 2, 582, 16, -0.02, '#efe5cc', '#1b130e', 64);
+    drawPaperLabel(g, 'Obiad o trzynastej. Niedziela uratowana.', W / 2, 124, 18, 0.01, '#151010', '#efe6cf', 63);
+    if (game.stateT > 1.0) {
+      drawPaperLabel(g, 'wynik i podsumowanie', W / 2, 520, 22, -0.02, '#8e1b1b', '#f3e9d2', 64);
+      drawPaperLabel(g, 'kliknij blisko talerza, aby tłuc od nowa', W / 2, 568, 15, 0.02, '#efe5cc', '#1b130e', 65);
+    }
   }
 
-  function drawActEnd(g) {
-    const S = game.actSummary || { roman: ACTS[game.act].roman, line: ACTS[game.act].line, cutlets: game.finished, quota: ACTS[game.act].quota, bonus: game.bonus, fled: 0, stolen: 0, grandmaHits: 0, grandmaPen: 0, catPenalty: 0, gained: 0, total: game.score };
-    g.fillStyle = 'rgba(8,5,2,0.55)';
-    g.fillRect(-10, -10, W + 20, H + 20);
-    drawPaperLabel(g, `PODSUMOWANIE AKTU ${S.roman}`, W / 2, 120, 34, -0.03, '#151010', '#efe6cf', 31);
-    drawPaperLabel(g, S.line, W / 2, 168, 20, 0.02, '#efe5cc', '#1b130e', 32);
+  function drawMess(g) {
+    // close-up dirty counter
+    const wood = g.createLinearGradient(0, 0, 0, H);
+    wood.addColorStop(0, '#b08958');
+    wood.addColorStop(0.45, '#9a7346');
+    wood.addColorStop(1, '#7a5632');
+    g.fillStyle = wood;
+    g.fillRect(0, 0, W, H);
+    // grain
+    for (let i = 0; i < 40; i++) {
+      const y = hash(3, i, 1) * H;
+      g.strokeStyle = `rgba(60,35,15,${0.04 + hash(3, i, 2) * 0.06})`;
+      g.lineWidth = 1 + hash(3, i, 3);
+      g.beginPath();
+      g.moveTo(0, y);
+      g.bezierCurveTo(W * 0.3, y + 8, W * 0.7, y - 6, W, y + 4);
+      g.stroke();
+    }
+    // grease puddles
+    for (let i = 0; i < 7; i++) {
+      const x = 80 + hash(8, i, 1) * (W - 160), y = 90 + hash(8, i, 2) * (H - 180);
+      g.fillStyle = `rgba(70,45,20,${0.12 + hash(8, i, 3) * 0.16})`;
+      ellipse(g, x, y, 40 + hash(8, i, 4) * 70, 18 + hash(8, i, 5) * 30, hash(8, i, 6));
+      g.fill();
+    }
+    drawFlour(g, 210, 170, 90, 11);
+    drawFlour(g, 620, 260, 110, 12);
+    drawFlour(g, 400, 430, 70, 13);
+    drawFlour(g, 780, 480, 55, 14);
+
+    drawEggshell(g, 260, 320, -0.4, 1);
+    drawEggshell(g, 310, 350, 0.9, 2);
+    drawEggshell(g, 700, 180, 0.25, 3);
+    drawEggshell(g, 740, 210, -1.1, 4);
+
+    drawMeatScrap(g, 480, 250, 28, 0.3, 21);
+    drawMeatScrap(g, 540, 310, 18, -0.7, 22);
+    drawMeatScrap(g, 180, 420, 22, 1.1, 23);
+    drawMeatScrap(g, 820, 340, 16, -0.2, 24);
+    drawMeatScrap(g, 360, 180, 14, 0.5, 25);
+    drawMeatScrap(g, 600, 470, 20, -1.3, 26);
+
+    // crumbs
+    for (let i = 0; i < 55; i++) {
+      g.fillStyle = hash(9, i, 1) < 0.5 ? '#d8b48a' : '#8e3a2a';
+      ellipse(g, hash(9, i, 2) * W, hash(9, i, 3) * H, 1 + hash(9, i, 4) * 2.5, 0.8 + hash(9, i, 5) * 1.6, i);
+      g.fill();
+    }
+
+    if (game.catDead) drawDeadCatPaw(g, 150, 500);
+
+    // result slip
     const rows = [
-      [`kotlety`, `${S.cutlets} / ${S.quota}`],
-      [`premia za czas`, `+${S.bonus}`],
+      ['punkty', `${game.score}`],
+      ['rekord', `${game.hiscore}`],
+      ['seria w rytm', `${game.bestCombo}`],
     ];
-    if (S.fled) rows.push(['uciekło', `${S.fled}`]);
-    if (S.stolen) rows.push(['kot ukradł', `${S.stolen}`]);
-    if (S.grandmaHits) rows.push([`uderzenia w babcię ×${S.grandmaHits}`, `−${S.grandmaPen}`]);
-    if (S.catPenalty) rows.push(['zabity kotek', `−${S.catPenalty}`]);
-    rows.push(['wynik aktu', `${S.gained >= 0 ? '+' : ''}${S.gained}`]);
-    rows.push(['punkty łącznie', `${S.total}`]);
-    const gap = rows.length > 6 ? 36 : 44;
-    const startY = rows.length > 6 ? 214 : 230;
+    if (game.totalFled) rows.push(['uciekło', `${game.totalFled}`]);
+    if (game.totalStolen) rows.push(['kot ukradł', `${game.totalStolen}`]);
+    if (game.grandmaHits) rows.push(['uderzenia w babcię', `${game.grandmaHits}`]);
+    if (game.catDead) rows.push(['kotek', '†']);
+    if (game.totalCatPenalty) rows.push(['kara za kotka', `−${game.totalCatPenalty}`]);
+    if (game.newRecord) rows.push(['', 'NOWY REKORD']);
+
+    drawPaperLabel(g, 'PO OBIADZIE', W / 2, 56, 34, -0.03, '#151010', '#efe6cf', 31);
+    const gap = rows.length > 7 ? 34 : 38;
+    const startY = 118;
     rows.forEach(([k, v], i) => {
       const y = startY + i * gap;
-      drawPaperLabel(g, k, W / 2 - 150, y, 18, -0.02 + i * 0.005, '#d8c7a0', '#2a1208', 40 + i);
-      drawPaperLabel(g, v, W / 2 + 160, y, 20, 0.02 - i * 0.004, '#efe5cc', '#1b130e', 50 + i);
+      if (k) drawPaperLabel(g, k, W / 2 - 150, y, 17, -0.02 + i * 0.004, '#d8c7a0', '#2a1208', 40 + i);
+      drawPaperLabel(g, v, W / 2 + (k ? 150 : 0), y, 19, 0.02 - i * 0.003, '#efe5cc', '#1b130e', 50 + i);
     });
-    if (game.stateT > 0.9) {
-      drawPaperLabel(g, 'kliknij, aby iść dalej', W / 2, 560, 18, -0.02, '#8e1b1b', '#f3e9d2', 60);
+
+    if (!game.shareHide) {
+      drawPaperLabel(g, 'udostępnij wynik', W / 2 - 150, 545, 18, -0.02, '#8e1b1b', '#f3e9d2', 70);
+      drawPaperLabel(g, 'wróć do talerza', W / 2 + 150, 545, 18, 0.02, '#151010', '#efe6cf', 71);
+      if (game.shareMsgT > 0) {
+        drawPaperLabel(g, game.shareMsg, W / 2, 500, 16, 0, '#efe5cc', '#1b130e', 72);
+      }
     }
   }
 
@@ -3201,11 +3357,9 @@
         drawIntertitle(g);
         break;
       case 'play':
-      case 'actEnd':
         drawScene(g);
         drawHUD(g);
-        if (game.state === 'actEnd') drawActEnd(g);
-        else drawHint(g);
+        drawHint(g);
         break;
       case 'gameover':
         drawGameOver(g);
@@ -3213,11 +3367,15 @@
       case 'victory':
         drawVictory(g);
         break;
+      case 'mess':
+        drawMess(g);
+        break;
       case 'epilogue':
         drawEpilogue(g);
         break;
     }
-    if (game.state !== 'intertitle' && !game.paused) drawMallet(g);
+    const hideMallet = game.state === 'intertitle' || game.state === 'victory' || game.state === 'mess' || game.state === 'gameover' || game.state === 'title';
+    if (!hideMallet && !game.paused) drawMallet(g);
     drawLabels(g);
     if (game.paused) drawPause(g);
     g.restore();
@@ -3250,17 +3408,76 @@
       case 'play':
         strike();
         break;
-      case 'actEnd':
-        if (game.stateT > 0.9) nextAct();
-        break;
       case 'epilogue':
         strikeEpilogue();
         break;
-      case 'gameover':
       case 'victory':
+        if (game.stateT < 1.0) break;
+        if (hitPaperBtn(mallet.x, mallet.y, W / 2, 520, 280, 44)) {
+          setState('mess');
+          break;
+        }
+        goTitle();
+        break;
+      case 'mess':
+        if (hitPaperBtn(mallet.x, mallet.y, W / 2 - 150, 545, 220, 42)) {
+          shareResult();
+          break;
+        }
+        if (hitPaperBtn(mallet.x, mallet.y, W / 2 + 150, 545, 220, 42)) {
+          setState('victory');
+          break;
+        }
+        break;
+      case 'gameover':
         if (game.stateT > 1.5) goTitle();
         break;
     }
+  }
+
+  async function shareResult() {
+    if (game.shareBusy) return;
+    game.shareBusy = true;
+    game.shareHide = true;
+    try {
+      render();
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      game.shareHide = false;
+      if (!blob) throw new Error('blob');
+      const file = new File([blob], `kotlety-tluczone-${game.score}.png`, { type: 'image/png' });
+      const text = `Kotlety tłuczone — ${game.score} pkt`;
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Kotlety tłuczone', text });
+        game.shareMsg = 'udostępniono';
+      } else if (navigator.share) {
+        await navigator.share({ title: 'Kotlety tłuczone', text: `${text} https://iciunelis.github.io/kotlety-tluczone/` });
+        // still offer download of the image
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = file.name;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        game.shareMsg = 'zapisano obraz';
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = file.name;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        game.shareMsg = 'zapisano obraz';
+      }
+      game.shareMsgT = 2.4;
+    } catch (err) {
+      game.shareHide = false;
+      if (err && err.name === 'AbortError') {
+        game.shareMsg = '';
+        game.shareMsgT = 0;
+      } else {
+        game.shareMsg = 'nie udało się udostępnić';
+        game.shareMsgT = 2.2;
+      }
+    }
+    game.shareBusy = false;
   }
 
   canvas.addEventListener('pointermove', (e) => {
