@@ -12,6 +12,7 @@
   const BOARD = { x: 170, y: 130, w: 620, h: 430 };
   const FONT = '"Cormorant Garamond", Georgia, "Times New Roman", serif';
   const READY = 0.15;
+  const SALT = { x: 835, y: 340, r: 48 };
   const SM_STEP = 1 / 12;
   const HISCORE_KEY = 'kotlety-tluczone-rekord';
   const EPILOGUE_SCORE = 2400;
@@ -3147,6 +3148,74 @@
     g.restore();
   }
 
+  function hitSalt(x, y) {
+    return Math.hypot(x - SALT.x, y - SALT.y) <= SALT.r;
+  }
+
+  function drawSaltShaker(g) {
+    const near = hitSalt(mallet.x, mallet.y);
+    const bob = near ? Math.sin(game.clock * 10) * 1.5 : 0;
+    g.save();
+    g.translate(SALT.x, SALT.y + bob);
+    g.rotate(-0.08);
+    // shadow
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    ellipse(g, 4, 38, 28, 10);
+    g.fill();
+    // metal base
+    g.fillStyle = '#8a8f96';
+    ellipse(g, 0, 30, 22, 8);
+    g.fill();
+    // body
+    const body = g.createLinearGradient(-18, -30, 22, 30);
+    body.addColorStop(0, '#f7f4ee');
+    body.addColorStop(0.45, '#e8e0d2');
+    body.addColorStop(1, '#cfc4b2');
+    g.fillStyle = body;
+    g.beginPath();
+    g.moveTo(-16, 28);
+    g.lineTo(-14, -8);
+    g.quadraticCurveTo(-10, -28, 0, -32);
+    g.quadraticCurveTo(10, -28, 14, -8);
+    g.lineTo(16, 28);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = 'rgba(70,55,40,0.45)';
+    g.lineWidth = 1.2;
+    g.stroke();
+    // glass glint
+    g.strokeStyle = 'rgba(255,255,255,0.55)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(-8, -10);
+    g.lineTo(-6, 18);
+    g.stroke();
+    // perforated top
+    g.fillStyle = '#6d7278';
+    ellipse(g, 0, -30, 12, 5);
+    g.fill();
+    g.fillStyle = '#2a2c30';
+    for (let i = 0; i < 7; i++) {
+      const a = -0.9 + i * 0.3;
+      ellipse(g, Math.cos(a) * 6, -30 + Math.sin(a) * 2, 1.4, 1.1);
+      g.fill();
+    }
+    // label band
+    g.fillStyle = near ? '#8e1b1b' : '#efe5cc';
+    g.fillRect(-12, 2, 24, 14);
+    g.strokeStyle = near ? '#f3e9d2' : '#1b130e';
+    g.strokeRect(-12.5, 1.5, 25, 15);
+    g.fillStyle = near ? '#f3e9d2' : '#1b130e';
+    g.font = `700 9px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('SÓL', 0, 9);
+    g.restore();
+    if (game.stateT > 1.1) {
+      drawPaperLabel(g, 'uderz w solniczkę', SALT.x, SALT.y + 70, 14, 0.03, '#151010', '#efe6cf', 66);
+    }
+  }
+
   function drawVictory(g) {
     g.drawImage(bg.c, 0, 0, W, H);
     g.drawImage(stains.c, 0, 0, W, H);
@@ -3174,11 +3243,11 @@
       }
     }
     for (const c of game.cutlets) drawCutlet(g, c);
+    drawSaltShaker(g);
     drawRansom(g, 'SMACZNEGO!', W / 2, 64, 52, 9);
     drawPaperLabel(g, 'Obiad o trzynastej. Niedziela uratowana.', W / 2, 124, 18, 0.01, '#151010', '#efe6cf', 63);
-    if (game.stateT > 1.0) {
-      drawPaperLabel(g, 'wynik i podsumowanie', W / 2, 520, 22, -0.02, '#8e1b1b', '#f3e9d2', 64);
-      drawPaperLabel(g, 'kliknij blisko talerza, aby tłuc od nowa', W / 2, 568, 15, 0.02, '#efe5cc', '#1b130e', 65);
+    if (game.stateT > 1.2) {
+      drawPaperLabel(g, 'kliknij indziej, aby tłuc od nowa', W / 2, 568, 15, 0.02, '#efe5cc', '#1b130e', 65);
     }
   }
 
@@ -3374,7 +3443,7 @@
         drawEpilogue(g);
         break;
     }
-    const hideMallet = game.state === 'intertitle' || game.state === 'victory' || game.state === 'mess' || game.state === 'gameover' || game.state === 'title';
+    const hideMallet = game.state === 'intertitle' || game.state === 'mess' || game.state === 'gameover' || game.state === 'title';
     if (!hideMallet && !game.paused) drawMallet(g);
     drawLabels(g);
     if (game.paused) drawPause(g);
@@ -3412,12 +3481,16 @@
         strikeEpilogue();
         break;
       case 'victory':
-        if (game.stateT < 1.0) break;
-        if (hitPaperBtn(mallet.x, mallet.y, W / 2, 520, 280, 44)) {
+        if (game.stateT < 0.6) break;
+        if (hitSalt(mallet.x, mallet.y)) {
+          mallet.lift = 0;
+          mallet.cool = 0.12;
+          SFX.knock(0.55);
+          game.shake = Math.max(game.shake, 4);
           setState('mess');
           break;
         }
-        goTitle();
+        if (game.stateT > 1.2) goTitle();
         break;
       case 'mess':
         if (hitPaperBtn(mallet.x, mallet.y, W / 2 - 150, 545, 220, 42)) {
